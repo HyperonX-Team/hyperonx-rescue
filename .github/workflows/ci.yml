@@ -74,10 +74,15 @@ jobs:
       - name: Verify characterization baseline compiles and passes
         shell: bash
         run: |
-          echo "Baseline generated at rescue-out/tests/characterization_baseline.cpp"
-          ${{ matrix.cxx }} -std=c++17 rescue-out/tests/characterization_baseline.cpp \
-            -o rescue-out/baseline $([ "${{ matrix.os }}" = "windows-latest" ] && echo ".exe")
-          ./rescue-out/baseline$([ "${{ matrix.os }}" = "windows-latest" ] && echo ".exe")
+          BIN=rescue-out/baseline
+          CXX="${{ matrix.cxx }}"
+          if [ "${{ matrix.os }}" = "windows-latest" ]; then
+            BIN=rescue-out/baseline.exe
+            # MSVC 'cl' needs the VS dev environment; use the preinstalled MinGW g++.
+            CXX=g++
+          fi
+          "$CXX" -std=c++17 rescue-out/tests/characterization_baseline.cpp -o "$BIN"
+          "$BIN"
 
       - name: Verify map is self-contained
         shell: bash
