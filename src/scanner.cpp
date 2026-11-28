@@ -386,7 +386,13 @@ const SourceFile* RepoScan::find(const std::string& relative_path) const {
 RepoScan scan_repository(const fs::path& root, const ScanOptions& options) {
     RepoScan scan;
     scan.root = fs::absolute(root).string();
-    scan.project_name = fs::absolute(root).filename().string();
+    // A bare "." or ".." has no meaningful filename; resolve to the real directory
+    // name so reports and plans identify the project properly.
+    std::error_code name_ec;
+    fs::path canonical = fs::weakly_canonical(root, name_ec);
+    if (name_ec) canonical = fs::absolute(root, name_ec);
+    scan.project_name = canonical.filename().string();
+    if (scan.project_name.empty()) scan.project_name = scan.root;
 
     std::error_code ec;
     if (!fs::exists(root, ec)) {

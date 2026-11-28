@@ -18,6 +18,25 @@ MigrationPlan build_migration_plan(const AnalysisResult& r, MigrationType type) 
     plan.project = r.scan.project_name;
     plan.type = type;
 
+    // If the caller asked for Make->CMake but the project already builds with
+    // CMake (or another modern system), say so rather than proposing a no-op.
+    const bool already_cmake = r.scan.build_system == BuildSystem::CMake;
+    const bool already_modern = already_cmake || r.scan.build_system == BuildSystem::Meson ||
+                                r.scan.build_system == BuildSystem::Bazel;
+    if (type == MigrationType::MakeToCMake && already_modern) {
+        plan.steps = {};
+        plan.guardrails = {
+            "This project already uses a modern build system; Make->CMake does not apply.",
+        };
+        std::ostringstream s;
+        s << "'" << r.scan.project_name << "' already builds with "
+          << build_system_name(r.scan.build_system)
+          << ". Pick a migration that matches its current state (e.g. untested-to-tested or "
+             "monolith-to-modules), or regenerate with --type.";
+        plan.summary = s.str();
+        return plan;
+    }
+
     int order = 1;
     auto add = [&](std::string title, std::string target, std::string action, Risk risk,
                    std::string verification, bool automated) {
