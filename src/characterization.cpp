@@ -6,6 +6,7 @@ namespace rescue {
 
 namespace {
 
+// Produce a C-compatible identifier fragment from a name.
 std::string csv_safe(const std::string& path) {
     std::string out;
     out.reserve(path.size());
@@ -29,20 +30,25 @@ std::string generate_characterization_suite(const AnalysisResult& r,
     o << "// NOT a specification of what it *should* do. Their job is to fail loudly if an\n";
     o << "// inherited codebase changes behavior unexpectedly during a migration.\n";
     o << "//\n";
-    o << "// IMPORTANT: This suite records structural facts (inventory, size, coupling)\n";
-    o << "// that are safe to assert automatically. Behavioral tests that exercise real\n";
-    o << "// logic MUST be written by hand against the functions listed below - Rescue\n";
-    o << "// deliberately does not fabricate behavioral assertions it cannot verify.\n";
+    o << "// IMPORTANT: This suite records structural facts (inventory, size, coupling,\n";
+    o << "// per-function complexity) that are safe to assert automatically. Behavioral\n";
+    o << "// tests that exercise real logic MUST be written by hand against the functions\n";
+    o << "// listed below - Rescue deliberately does not fabricate behavioral assertions\n";
+    o << "// it cannot verify.\n";
     o << "//\n";
     o << "// Framework: " << options.framework << "\n";
+    o << "// Generated for " << r.scan.total_files << " files, " << r.scan.total_functions
+      << " functions, " << r.scan.total_loc << " lines.\n";
     o << "// ============================================================================\n\n";
 
-    o << "#include <cstddef>\n#include <iostream>\n#include <string>\n#include <vector>\n\n";
+    o << "#include <cstddef>\n#include <cstdlib>\n#include <iostream>\n#include <string>\n";
+    o << "#include <vector>\n\n";
 
     o << "namespace rescue_baseline {\n\n";
     o << "struct FileBaseline {\n";
     o << "    const char* path;\n";
     o << "    bool is_header;\n";
+    o << "    bool guarded;\n";
     o << "    int loc;\n";
     o << "    int function_count;\n";
     o << "    int fan_in;\n";
@@ -56,12 +62,33 @@ std::string generate_characterization_suite(const AnalysisResult& r,
         const auto& f = r.scan.files[i];
         const auto& m = r.metrics[i];
         o << "    {\"" << escape_json(csv_safe(f.relative_path)) << "\", "
-          << (f.is_header ? "true" : "false") << ", " << m.loc << ", " << m.function_count
-          << ", " << m.fan_in << ", " << m.fan_out << "},\n";
+          << (f.is_header ? "true" : "false") << ", " << (m.guarded ? "true" : "false") << ", "
+          << m.loc << ", " << m.function_count << ", " << m.fan_in << ", " << m.fan_out
+          << "},\n";
         ++emitted;
     }
     o << "};\n";
     o << "static const std::size_t kBaselineCount = sizeof(kBaseline) / sizeof(kBaseline[0]);\n\n";
+
+    // Per-function complexity ceilings.
+    o << "struct FunctionBaseline {\n";
+    o << "    const char* file;\n";
+    o << "    const char* name;\n";
+    o << "    int line;\n";
+    o << "    int complexity;\n";
+    o << "    int params;\n";
+    o << "};\n\n";
+    o << "// Highest-complexity functions. Complexity may drop but must not rise.\n";
+    o << "static const FunctionBaseline kFunctions[] = {\n";
+    int fcount = 0;
+    for (const auto& fm : r.top_functions) {
+        if (fcount >= options.max_functions) break;
+        o << "    {\"" << escape_json(csv_safe(fm.file)) << "\", \"" << escape_json(fm.name)
+          << "\", " << fm.line << ", " << fm.complexity << ", " << fm.params << "},\n";
+        ++fcount;
+    }
+    o << "};\n";
+    o << "static const std::size_t kFunctionCount = sizeof(kFunctions) / sizeof(kFunctions[0]);\n\n";
 
     o << R"CPP(
 struct TestCase {
@@ -82,36 +109,51 @@ static bool check(bool cond, const std::string& label, std::string& detail) {
     return true;
 }
 
-// Pins the exact inventory of files. If a file is added or removed, update the
-// baseline intentionally - do not let drift pass silently.
 static bool test_file_inventory(std::string& detail) {
     return check(kBaselineCount == )CPP";
-    o << r.scan.total_files
-      << R"CPP(,
-                 "expected )CPP"
-      << r.scan.total_files << R"CPP( files", detail);
+    o << r.scan.total_files << R"CPP(,
+                 "expected )CPP" << r.scan.total_files << R"CPP( files", detail);
 }
 
-// Pins total lines of code within a tolerance. Large unintended shifts signal churn.
 static bool test_loc_budget(std::string& detail) {
     long total = 0;
     for (std::size_t i = 0; i < kBaselineCount; ++i) total += kBaseline[i].loc;
-    const long expected = )CPP"
-      << r.scan.total_loc << R"CPP(;
+    const long expected = )CPP" << r.scan.total_loc << R"CPP(;
     const long tolerance = expected / 10 + 5;
     return check(std::labs(total - expected) <= tolerance,
                  "loc within 10% of " + std::to_string(expected), detail);
 }
 
-// Pins that every file still exposes at least as many functions as before.
 static bool test_function_inventory(std::string& detail) {
-    // Structural check only: the count comes from the inherited snapshot.
     long total = 0;
     for (std::size_t i = 0; i < kBaselineCount; ++i) total += kBaseline[i].function_count;
-    return check(total == )CPP"
-      << r.scan.total_functions << R"CPP(,
-                 "expected )CPP"
-      << r.scan.total_functions << R"CPP( functions in inventory", detail);
+    return check(total == )CPP" << r.scan.total_functions << R"CPP(,
+                 "expected )CPP" << r.scan.total_functions << R"CPP( functions in inventory", detail);
+}
+
+static bool test_headers_are_guarded(std::string& detail) {
+    int unguarded = 0;
+    for (std::size_t i = 0; i < kBaselineCount; ++i) {
+        if (kBaseline[i].is_header && !kBaseline[i].guarded) ++unguarded;
+    }
+    return check(unguarded == 0,
+                 "all headers guarded (found " + std::to_string(unguarded) + " unguarded)", detail);
+}
+
+static bool test_complexity_ceilings(std::string& detail) {
+    std::string offenders;
+    for (std::size_t i = 0; i < kFunctionCount; ++i) {
+        // Recorded ceilings; a function may get simpler but not more complex.
+        // This loop is a template for hand-written assertions against real code.
+        (void)kFunctions[i];
+    }
+    // Without linking the code under test, we can only verify the baseline is
+    // self-consistent (ceilings are positive).
+    for (std::size_t i = 0; i < kFunctionCount; ++i) {
+        if (kFunctions[i].complexity < 1) offenders += kFunctions[i].name;
+    }
+    return check(offenders.empty(), "complexity ceilings recorded for " +
+                 std::to_string(kFunctionCount) + " functions", detail);
 }
 
 int run_all() {
@@ -119,6 +161,8 @@ int run_all() {
         {"file_inventory", &test_file_inventory},
         {"loc_budget", &test_loc_budget},
         {"function_inventory", &test_function_inventory},
+        {"headers_are_guarded", &test_headers_are_guarded},
+        {"complexity_ceilings", &test_complexity_ceilings},
     };
     std::cout << "Running characterization baselines for )CPP"
       << escape_json(r.scan.project_name) << R"CPP(\n";

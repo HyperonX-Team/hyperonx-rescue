@@ -1,7 +1,9 @@
 #include "scanner.hpp"
 
-#include <regex>
+#include <cstring>
 #include <set>
+
+#include "lexer.hpp"
 
 namespace rescue {
 
@@ -17,137 +19,295 @@ bool is_excluded(const fs::path& dir, const ScanOptions& options) {
     return false;
 }
 
-// Count braces to estimate cyclomatic complexity of a function body.
-int estimate_complexity(const std::vector<std::string>& lines, int start_line) {
-    static const std::regex decision(
-        R"re(\b(if|else\s+if|for|while|case|catch|switch)\b|&&|\|\|)re");
-    int complexity = 1;
+// --- Token-driven structural analysis -------------------------------------
+
+struct NestingTracker {
     int depth = 0;
-    bool started = false;
-    for (int i = start_line; i >= 0 && i < static_cast<int>(lines.size()); ++i) {
-        const std::string& line = lines[static_cast<size_t>(i)];
-        std::smatch m;
-        std::string::const_iterator search_start = line.cbegin();
-        while (std::regex_search(search_start, line.cend(), m, decision)) {
-            ++complexity;
-            search_start = m.suffix().first;
+    int max_depth = 0;
+    void on_open() {
+        ++depth;
+        if (depth > max_depth) max_depth = depth;
+    }
+    void on_close() {
+        if (depth > 0) --depth;
+    }
+};
+
+// Scan tokens and extract function definitions and declarations.
+void extract_functions(SourceFile& file, const std::vector<Token>& tokens) {
+    // A function definition looks like:
+    //   <type tokens> <name> ( params ) [qualifiers] { ... }
+    // We walk tokens, tracking brace depth. A candidate is a `(` that is preceded
+    // by an identifier which is not a control keyword, at brace depth 0 or class
+    // scope, followed by a matching `)` and then (possibly after qualifiers) `{`.
+
+    // Track brace depth, skipping string/comment/preprocessor tokens.
+    std::vector<int> brace_depth_at(tokens.size(), 0);
+    int depth = 0;
+    NestingTracker file_nesting;
+    for (size_t i = 0; i < tokens.size(); ++i) {
+        brace_depth_at[i] = depth;
+        const Token& t = tokens[i];
+        if (t.kind == TokenKind::Punctuation) {
+            if (t.text == "{") { ++depth; file_nesting.on_open(); }
+            else if (t.text == "}") { --depth; if (depth < 0) depth = 0; }
         }
-        for (char c : line) {
-            if (c == '{') {
-                ++depth;
-                started = true;
-            } else if (c == '}') {
-                --depth;
+    }
+    file.max_nesting = file_nesting.max_depth;
+
+    for (size_t i = 1; i < tokens.size(); ++i) {
+        const Token& t = tokens[i];
+        if (t.kind != TokenKind::Punctuation || t.text != "(") continue;
+        const Token& prev = tokens[i - 1];
+        if (prev.kind != TokenKind::Identifier) continue;
+        if (is_control_keyword(prev.text)) continue;
+        // Array index / macro-like `FOO(...)` at statement level is ambiguous;
+        // we require the call/def to be followed by a body brace or a `;`.
+        if (brace_depth_at[i] != 0) {
+            // Could be a member function inside a class body (depth 1). Allow depth 1
+            // when the enclosing construct looks like a type, but keep it simple:
+            // only top-level and single-level (class) scopes are candidates.
+            if (brace_depth_at[i] != 1) continue;
+        }
+
+        // Find matching ')'
+        int paren = 0;
+        size_t j = i;
+        int param_count = 0;
+        bool saw_comma = false;
+        for (; j < tokens.size(); ++j) {
+            const Token& tk = tokens[j];
+            if (tk.kind != TokenKind::Punctuation) continue;
+            if (tk.text == "(") ++paren;
+            else if (tk.text == ")") {
+                --paren;
+                if (paren == 0) break;
+            } else if (tk.text == "," && paren == 1) {
+                saw_comma = true;
+                ++param_count;
             }
         }
-        if (started && depth <= 0) {
-            break;
-        }
-        if (!started && i - start_line > 3) {
-            break;  // declaration without body
-        }
-    }
-    return complexity;
-}
+        if (j >= tokens.size()) continue;
+        if (paren != 0) continue;
 
-bool looks_like_function(const std::string& trimmed_line) {
-    if (trimmed_line.empty()) return false;
-    if (trimmed_line.front() == '#' || trimmed_line.front() == '/' || trimmed_line.front() == '*') {
-        return false;
-    }
-    static const std::vector<std::string> control = {
-        "if", "for", "while", "switch", "catch", "return", "else", "do", "case", "sizeof"};
-    for (const auto& c : control) {
-        if (starts_with(trimmed_line, c + " ") || starts_with(trimmed_line, c + "(")) {
-            return false;
+        // Count params: commas + 1 if there is a non-empty parameter list.
+        bool empty_params = true;
+        for (size_t k = i + 1; k < j; ++k) {
+            if (!(tokens[k].kind == TokenKind::Punctuation && tokens[k].text == " ")) {
+                if (tokens[k].kind != TokenKind::Comment) { empty_params = false; break; }
+            }
+        }
+        int params = empty_params ? 0 : (saw_comma ? param_count + 1 : 1);
+
+        // After ')', allow qualifiers (const, noexcept, override, -> ret, etc.)
+        // until we hit '{' (definition), ';' (declaration), or something else.
+        size_t k = j + 1;
+        bool is_def = false;
+        bool gave_up = false;
+        int qualifier_tokens = 0;
+        while (k < tokens.size()) {
+            const Token& tk = tokens[k];
+            if (tk.kind == TokenKind::Preprocessor || tk.kind == TokenKind::Comment) { ++k; continue; }
+            if (tk.kind == TokenKind::Punctuation) {
+                if (tk.text == "{") { is_def = true; break; }
+                if (tk.text == ";") { is_def = false; break; }
+                if (tk.text == "}") { gave_up = true; break; }
+                if (tk.text == ":" || tk.text == ",") { gave_up = true; break; }
+            }
+            if (tk.kind == TokenKind::Identifier) {
+                // qualifiers like const, noexcept, override, final, -> ReturnType
+                ++qualifier_tokens;
+                if (qualifier_tokens > 6) { gave_up = true; break; }
+            }
+            if (tk.kind == TokenKind::Punctuation && tk.text == "-") { ++k; continue; }
+            if (tk.kind == TokenKind::Punctuation && tk.text == ">") { ++k; continue; }
+            ++k;
+        }
+        if (gave_up || k >= tokens.size()) continue;
+
+        Function fn;
+        fn.name = prev.text;
+        fn.line = prev.line;
+        fn.is_definition = is_def;
+        fn.param_count = params;
+
+        // Static detection: any identifier "static" on the declaration line(s).
+        for (size_t b = i; b-- > 0;) {
+            if (tokens[b].kind == TokenKind::Identifier && tokens[b].text == "static") {
+                fn.is_static = true;
+                break;
+            }
+            if (tokens[b].line < prev.line - 2) break;
+            if (tokens[b].kind == TokenKind::Punctuation &&
+                (tokens[b].text == ";" || tokens[b].text == "{" || tokens[b].text == "}")) {
+                break;
+            }
+        }
+
+        // Build a compact signature from the identifier and parameter tokens.
+        std::string sig = prev.text + "(";
+        for (size_t p = i + 1; p < j; ++p) {
+            const Token& pt = tokens[p];
+            if (pt.kind == TokenKind::Comment) continue;
+            if (pt.kind == TokenKind::Preprocessor) continue;
+            sig += pt.text;
+        }
+        sig += ")";
+        fn.signature = sig;
+
+        if (is_def) {
+            // Compute complexity and end line by walking the body.
+            int body_depth = 0;
+            bool started = false;
+            int complexity = 1;
+            int max_nest = 0;
+            for (size_t b = k; b < tokens.size(); ++b) {
+                const Token& bt = tokens[b];
+                if (bt.kind == TokenKind::Comment || bt.kind == TokenKind::Preprocessor) continue;
+                if (bt.kind == TokenKind::Punctuation) {
+                    if (bt.text == "{") {
+                        ++body_depth;
+                        started = true;
+                        if (body_depth > max_nest) max_nest = body_depth;
+                    } else if (bt.text == "}") {
+                        --body_depth;
+                        if (started && body_depth <= 0) {
+                            fn.end_line = bt.line;
+                            break;
+                        }
+                    } else if (bt.text == "?" ) {
+                        ++complexity;  // ternary
+                    }
+                } else if (bt.kind == TokenKind::Identifier) {
+                    if (is_decision_keyword(bt.text)) {
+                        // `if`, `for`, `while`, `case`, `catch`, `switch`
+                        ++complexity;
+                    } else if (bt.text == "else") {
+                        // `else if` handled by `if`; plain `else` adds a path.
+                        ++complexity;
+                    } else if (bt.text == "&&" ) {
+                        ++complexity;
+                    }
+                }
+                // `&&` and `||` arrive as two punctuation tokens; handle here.
+                if (bt.kind == TokenKind::Punctuation && bt.text == "&") {
+                    if (b + 1 < tokens.size() && tokens[b + 1].kind == TokenKind::Punctuation &&
+                        tokens[b + 1].text == "&") { ++complexity; }
+                }
+                if (bt.kind == TokenKind::Punctuation && bt.text == "|") {
+                    if (b + 1 < tokens.size() && tokens[b + 1].kind == TokenKind::Punctuation &&
+                        tokens[b + 1].text == "|") { ++complexity; }
+                }
+            }
+            fn.complexity = complexity;
+            fn.nesting_depth = max_nest;
+            if (fn.end_line == 0) fn.end_line = fn.line;
+        } else {
+            fn.end_line = fn.line;
+        }
+        file.functions.push_back(fn);
+        // Skip past the body so we don't mis-detect nested calls as functions.
+        if (is_def) {
+            i = k;  // continue from the '{'; the outer loop re-checks
         }
     }
-    if (trimmed_line.find('(') == std::string::npos || trimmed_line.find(')') == std::string::npos) {
-        return false;
-    }
-    if (trimmed_line.find('=') != std::string::npos &&
-        trimmed_line.find('=') < trimmed_line.find('(')) {
-        return false;
-    }
-    return true;
-}
-
-std::string extract_function_name(const std::string& line) {
-    const auto paren = line.find('(');
-    if (paren == std::string::npos) return "";
-    std::string head = line.substr(0, paren);
-    // Drop template args roughly and trailing qualifiers.
-    const auto last_space = head.find_last_of(" \t*&:");
-    if (last_space != std::string::npos) {
-        head = head.substr(last_space + 1);
-    }
-    // Strip leading destructor/operator noise handled loosely.
-    return trim(head);
 }
 
 void analyze_file(SourceFile& file, const std::string& content) {
-    const auto lines = split_lines(content);
-    file.total_lines = static_cast<int>(lines.size());
+    const LexResult lexed = lex(content);
+    // Line accounting comes from the lexer so every line falls into exactly one
+    // bucket (code, comment, blank) and the totals stay self-consistent.
+    file.total_lines = static_cast<int>(lexed.lines.size());
 
-    static const std::regex include_quoted(R"re(^\s*#\s*include\s+"([^"]+)")re");
-    static const std::regex include_angle(R"re(^\s*#\s*include\s+<([^>]+)>)re");
-    static const std::regex todo_re(
-        R"re((TODO|FIXME|HACK|XXX|BUG)\b[:\s]*(.*))re", std::regex::icase);
-
-    bool in_block_comment = false;
-    for (int i = 0; i < static_cast<int>(lines.size()); ++i) {
-        const std::string& raw = lines[static_cast<size_t>(i)];
-        const std::string trimmed = trim(raw);
-        std::smatch m;
-
-        if (trimmed.empty()) {
-            ++file.blank_lines;
+    int code = 0, comment = 0, blank = 0;
+    for (const auto& li : lexed.lines) {
+        if (li.blank && !li.has_code && !li.has_comment) {
+            ++blank;
+        } else if (li.only_comment) {
+            ++comment;
+        } else if (li.has_code) {
+            ++code;
+        } else if (li.has_comment) {
+            ++comment;
         }
+    }
+    file.code_lines = code;
+    file.comment_lines = comment;
+    file.blank_lines = blank;
 
-        bool comment_line = in_block_comment;
-        if (!comment_line && (starts_with(trimmed, "//") || starts_with(trimmed, "/*") ||
-                              starts_with(trimmed, "*"))) {
-            comment_line = true;
-        }
-        if (comment_line) {
-            ++file.comment_lines;
-        } else {
-            ++file.code_lines;
-        }
-
-        // Track block comments across lines.
-        if (raw.find("/*") != std::string::npos && raw.find("*/") == std::string::npos) {
-            in_block_comment = true;
-        }
-        if (raw.find("*/") != std::string::npos) {
-            in_block_comment = false;
-        }
-
-        if (std::regex_search(trimmed, m, include_quoted)) {
-            file.includes_quoted.push_back(m[1]);
-        } else if (std::regex_search(trimmed, m, include_angle)) {
-            file.includes_angle.push_back(m[1]);
-        }
-
-        if (std::regex_search(trimmed, m, todo_re)) {
-            std::string text = trim(m[1].str() + ":" + m[2].str());
-            file.todos.push_back(text);
-        }
-
-        if (looks_like_function(trimmed)) {
-            Function fn;
-            fn.name = extract_function_name(trimmed);
-            fn.signature = trimmed;
-            fn.line = i + 1;
-            fn.is_definition = raw.find('{') != std::string::npos ||
-                               (i + 1 < static_cast<int>(lines.size()) &&
-                                trim(lines[static_cast<size_t>(i + 1)]) == "{");
-            fn.complexity = fn.is_definition ? estimate_complexity(lines, i) : 1;
-            if (!fn.name.empty()) {
-                file.functions.push_back(std::move(fn));
+    // Includes + TODOs from preprocessor and comment tokens.
+    for (const auto& t : lexed.tokens) {
+        if (t.kind == TokenKind::Preprocessor) {
+            // Join line continuations but preserve internal spacing so that
+            // `#include "foo"` still matches. Only collapse the leading run.
+            std::string logical;
+            for (size_t k = 0; k < t.text.size(); ++k) {
+                char ch = t.text[k];
+                if (ch == '\\' && k + 1 < t.text.size() && t.text[k + 1] == '\n') { ++k; continue; }
+                if (ch == '\n') continue;
+                logical.push_back(ch);
+            }
+            // Find `#include` then skip whitespace to the delimiter.
+            auto inc_pos = logical.find("#include");
+            if (inc_pos != std::string::npos) {
+                size_t p = inc_pos + 8;
+                while (p < logical.size() && (logical[p] == ' ' || logical[p] == '\t')) ++p;
+                if (p < logical.size() && logical[p] == '"') {
+                    auto end = logical.find('"', p + 1);
+                    if (end != std::string::npos) {
+                        file.includes_quoted.push_back(logical.substr(p + 1, end - p - 1));
+                        continue;
+                    }
+                } else if (p < logical.size() && logical[p] == '<') {
+                    auto end = logical.find('>', p + 1);
+                    if (end != std::string::npos) {
+                        file.includes_angle.push_back(logical.substr(p + 1, end - p - 1));
+                        continue;
+                    }
+                }
+                continue;
+            }
+            if (logical.find("#pragma") != std::string::npos &&
+                logical.find("once") != std::string::npos) {
+                file.uses_pragma_once = true;
+            }
+        } else if (t.kind == TokenKind::Comment) {
+            // Detect TODO/FIXME markers only inside comments.
+            static const char* markers[] = {"TODO", "FIXME", "HACK", "XXX", "BUG", "OPTIMIZE"};
+            const std::string upper = [&] {
+                std::string s = t.text;
+                for (auto& ch : s) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+                return s;
+            }();
+            for (const char* m : markers) {
+                auto pos = upper.find(m);
+                if (pos != std::string::npos) {
+                    std::string rest = trim(t.text.substr(pos + std::strlen(m)));
+                    if (!rest.empty() && (rest[0] == ':' || rest[0] == '(')) rest = trim(rest.substr(1));
+                    if (!rest.empty() && rest.back() == ')') rest.pop_back();
+                    file.todos.push_back(std::string(m) + ": " + rest);
+                    break;
+                }
             }
         }
     }
+
+    // Include guard detection: first preprocessor token is `#ifndef X` and last
+    // meaningful token is `#endif`, or `#pragma once` present.
+    if (file.is_header && !file.uses_pragma_once) {
+        for (const auto& t : lexed.tokens) {
+            if (t.kind == TokenKind::Preprocessor) {
+                if (t.text.find("#ifndef") != std::string::npos ||
+                    t.text.find("#if !defined") != std::string::npos) {
+                    file.has_include_guard = true;
+                }
+                break;
+            }
+            if (t.kind != TokenKind::Comment) break;
+        }
+    }
+
+    extract_functions(file, lexed.tokens);
 }
 
 }  // namespace
@@ -249,6 +409,8 @@ RepoScan scan_repository(const fs::path& root, const ScanOptions& options) {
         scan.total_functions += static_cast<int>(f.functions.size());
         scan.total_loc += f.loc();
         scan.total_todos += static_cast<int>(f.todos.size());
+        scan.total_comments += f.comment_lines;
+        if (f.is_header) scan.total_headers++;
     }
     scan.total_files = static_cast<int>(scan.files.size());
     return scan;
@@ -260,8 +422,9 @@ std::string scan_to_json(const RepoScan& scan) {
     o << "  \"project\": \"" << escape_json(scan.project_name) << "\",\n";
     o << "  \"root\": \"" << escape_json(scan.root) << "\",\n";
     o << "  \"build_system\": \"" << build_system_name(scan.build_system) << "\",\n";
-    o << "  \"totals\": {\"files\": " << scan.total_files << ", \"functions\": "
-      << scan.total_functions << ", \"loc\": " << scan.total_loc << ", \"todos\": "
+    o << "  \"totals\": {\"files\": " << scan.total_files << ", \"headers\": "
+      << scan.total_headers << ", \"functions\": " << scan.total_functions << ", \"loc\": "
+      << scan.total_loc << ", \"comment_lines\": " << scan.total_comments << ", \"todos\": "
       << scan.total_todos << "},\n";
     o << "  \"files\": [\n";
     for (size_t i = 0; i < scan.files.size(); ++i) {
@@ -272,12 +435,18 @@ std::string scan_to_json(const RepoScan& scan) {
         o << "      \"loc\": " << f.loc() << ",\n";
         o << "      \"code_lines\": " << f.code_lines << ",\n";
         o << "      \"comment_lines\": " << f.comment_lines << ",\n";
+        o << "      \"blank_lines\": " << f.blank_lines << ",\n";
+        o << "      \"max_nesting\": " << f.max_nesting << ",\n";
+        o << "      \"guarded\": " << ((f.has_include_guard || f.uses_pragma_once) ? "true" : "false")
+          << ",\n";
         o << "      \"functions\": [";
         for (size_t j = 0; j < f.functions.size(); ++j) {
             const auto& fn = f.functions[j];
             if (j) o << ", ";
             o << "{\"name\": \"" << escape_json(fn.name) << "\", \"line\": " << fn.line
-              << ", \"complexity\": " << fn.complexity
+              << ", \"end_line\": " << fn.end_line << ", \"complexity\": " << fn.complexity
+              << ", \"params\": " << fn.param_count << ", \"nesting\": " << fn.nesting_depth
+              << ", \"static\": " << (fn.is_static ? "true" : "false")
               << ", \"definition\": " << (fn.is_definition ? "true" : "false") << "}";
         }
         o << "],\n";

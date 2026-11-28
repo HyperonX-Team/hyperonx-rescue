@@ -1,12 +1,15 @@
 #include "cli.hpp"
 
+#include <algorithm>
 #include <iostream>
 #include <map>
 
 #include "characterization.hpp"
+#include "diff.hpp"
 #include "graph.hpp"
 #include "html_map.hpp"
 #include "migration.hpp"
+#include "sarif.hpp"
 #include "scanner.hpp"
 #include "util.hpp"
 
@@ -36,9 +39,9 @@ Args parse_args(const std::vector<std::string>& argv) {
                 value = key.substr(eq + 1);
                 key = key.substr(0, eq);
             } else if (i + 1 < argv.size() && !starts_with(argv[i + 1], "--")) {
-                // Only treat next token as value for known value-flags.
                 static const std::vector<std::string> valued = {
-                    "out", "json", "type", "framework", "format", "max-files", "out-dir"};
+                    "out", "json", "type", "framework", "format", "max-files",
+                    "out-dir", "baseline", "current", "fail-on", "min-severity"};
                 for (const auto& v : valued) {
                     if (key == v) { value = argv[++i]; break; }
                 }
@@ -66,26 +69,33 @@ USAGE:
   rescue <command> <repo-path> [options]
 
 COMMANDS:
-  scan <repo>            Analyze structure: files, functions, LOC, coupling
-  map <repo>             Generate a self-contained interactive HTML architecture map
+  scan <repo>            Analyze structure: files, functions, LOC, complexity, findings
+  map <repo>             Generate a self-contained interactive HTML report
   characterize <repo>    Generate a characterization-test baseline suite (C++)
   plan <repo>            Propose small, reviewable modernization steps
-  report <repo>          Run everything and write map + baseline + plan + JSON
+  diff <baseline> <cur>  Compare two repos/snapshots and detect regressions
+  sarif <repo>           Emit SARIF 2.1.0 for GitHub code scanning
+  report <repo>          Run everything and write map + baseline + plan + JSON + SARIF
   help                   Show this help
 
 OPTIONS:
   --json <file>          Write machine-readable JSON (scan/report)
-  --out <file>           Output path for map (default: rescue-map.html)
-                         or plan (default: rescue-PLAN.md) or characterize
-                         (default: tests/characterization_baseline.cpp)
+  --out <file>           Output path for map (default: rescue-map.html),
+                         plan (rescue-PLAN.md), characterize
+                         (tests/characterization_baseline.cpp), or diff
   --type <t>             Migration type: make-to-cmake (default),
                          untested-to-tested, monolith-to-modules
-  --format <json|md>     Plan output format (default: md)
+  --format <fmt>         Output format: md | json | sarif (default depends on command)
   --framework <name>     Characterization framework: catch2|gtest|assert
   --out-dir <dir>        Directory for all report artifacts (default: .)
+  --fail-on <sev>        diff: exit 1 on regression; sarif: exit 1 if findings >= sev
+                         (sev: error|warning|note)
+  --min-severity <sev>   Minimum severity to emit in SARIF (default: note)
 
 EXIT CODES:
   0 success   1 usage/error   2 no source files found
+  diff: 0 = safe, 1 = regression detected
+  sarif: with --fail-on, 1 = findings at/above threshold
 )";
 }
 
@@ -101,14 +111,104 @@ CliResult run_cli(const std::vector<std::string>& argv) {
         result.output = cli_usage();
         return result;
     }
-
     if (command == "--version" || command == "version") {
-        result.output = "hyperonx-rescue 0.1.0\n";
+        result.output = "hyperonx-rescue 0.2.0\n";
         return result;
     }
 
     std::vector<std::string> rest(argv.begin() + 1, argv.end());
-    // Allow `scan --json out.json <repo>` or `scan <repo> --json out.json`.
+
+    // `diff` takes two positional repo paths.
+    if (command == "diff") {
+        Args args = parse_args(rest);
+        if (args.positional.size() < 2) {
+            result.exit_code = 1;
+            result.error = "error: diff requires <baseline-repo> <current-repo>\n";
+            return result;
+        }
+        const std::string base = args.positional[0];
+        const std::string cur = args.positional[1];
+        for (const auto& p : {base, cur}) {
+            if (!fs::exists(p)) {
+                result.exit_code = 1;
+                result.error = "error: path does not exist: " + p + "\n";
+                return result;
+            }
+        }
+        const AnalysisResult a = analyze(scan_repository(base));
+        const AnalysisResult b = analyze(scan_repository(cur));
+        const DiffResult d = diff_analyses(a, b);
+
+        if (args.get("format") == "json") {
+            result.output = diff_to_json(d) + "\n";
+        } else {
+            const std::string out = args.get("out", "");
+            if (!out.empty()) {
+                if (!write_file(out, diff_to_markdown(d))) {
+                    result.exit_code = 1;
+                    result.error = "error: could not write " + out + "\n";
+                    return result;
+                }
+                std::ostringstream o;
+                o << d.verdict << "\nDiff written to " << out << "\n";
+                result.output = o.str();
+            } else {
+                result.output = diff_to_markdown(d);
+            }
+        }
+        result.exit_code = d.regression ? 1 : 0;
+        return result;
+    }
+
+    if (command == "sarif") {
+        Args args = parse_args(rest);
+        if (args.positional.empty()) {
+            result.exit_code = 1;
+            result.error = "error: sarif requires <repo-path>\n";
+            return result;
+        }
+        const std::string repo = args.positional.front();
+        if (!fs::exists(repo)) {
+            result.exit_code = 1;
+            result.error = "error: path does not exist: " + repo + "\n";
+            return result;
+        }
+        const AnalysisResult analysis = analyze(scan_repository(repo));
+        if (analysis.scan.files.empty()) {
+            result.exit_code = 2;
+            result.error = "error: no C/C++ source files found in " + repo + "\n";
+            return result;
+        }
+        const std::string sarif = analysis_to_sarif(analysis);
+        if (args.has("out")) {
+            const std::string out = args.get("out");
+            if (!write_file(out, sarif)) {
+                result.exit_code = 1;
+                result.error = "error: could not write " + out + "\n";
+                return result;
+            }
+            std::ostringstream o;
+            o << "SARIF written to " << out << " (" << analysis.findings.size()
+              << " findings)\n";
+            result.output = o.str();
+        } else {
+            result.output = sarif;
+        }
+        if (args.has("fail-on")) {
+            const std::string sev = args.get("fail-on");
+            int thresh = 3;
+            if (sev == "error") thresh = 1;
+            else if (sev == "warning") thresh = 2;
+            int worst = 99;
+            for (const auto& f : analysis.findings) {
+                int s = f.severity == "error" ? 1 : f.severity == "warning" ? 2 : 3;
+                worst = std::min(worst, s);
+            }
+            if (worst <= thresh) result.exit_code = 1;
+        }
+        return result;
+    }
+
     Args args = parse_args(rest);
     if (args.positional.empty()) {
         result.exit_code = 1;
@@ -136,11 +236,15 @@ CliResult run_cli(const std::vector<std::string>& argv) {
         o << "Build system: " << build_system_name(analysis.scan.build_system) << "\n";
         o << "Health: " << static_cast<int>(analysis.health_score) << "/100\n\n";
         o << "Files: " << analysis.scan.total_files
+          << " (headers: " << analysis.scan.total_headers << ")"
           << "  Functions: " << analysis.scan.total_functions
           << "  LOC: " << analysis.scan.total_loc
           << "  Edges: " << analysis.total_edges << "\n";
-        o << "Max dependency depth: " << analysis.max_depth
-          << "  Cycles: " << analysis.cycles.size() << "\n\n";
+        o << "Avg complexity: " << analysis.avg_complexity
+          << "  Max: " << analysis.max_file_complexity
+          << "  Depth: " << analysis.max_depth
+          << "  Cycles: " << analysis.cycles.size() << "\n";
+        o << "Findings: " << analysis.findings.size() << "\n\n";
 
         o << "Top hotspots by risk:\n";
         if (analysis.hotspots.empty()) {
@@ -150,6 +254,14 @@ CliResult run_cli(const std::vector<std::string>& argv) {
             const auto& h = analysis.hotspots[i];
             o << "  [" << severity_label(h.score) << " " << static_cast<int>(h.score)
               << "] " << h.path << "  (" << h.reason << ")\n";
+        }
+        if (!analysis.top_functions.empty()) {
+            o << "\nMost complex functions:\n";
+            for (size_t i = 0; i < analysis.top_functions.size() && i < 8; ++i) {
+                const auto& fn = analysis.top_functions[i];
+                o << "  cx=" << fn.complexity << "  " << fn.name << "  (" << fn.file << ":"
+                  << fn.line << ")\n";
+            }
         }
         if (args.has("json")) {
             const std::string out = args.get("json");
@@ -172,17 +284,17 @@ CliResult run_cli(const std::vector<std::string>& argv) {
             return result;
         }
         std::ostringstream o;
-        o << "Interactive map written to " << out << "\n";
+        o << "Interactive report written to " << out << "\n";
         o << "  " << analysis.scan.total_files << " files, " << analysis.total_edges
-          << " edges, " << analysis.hotspots.size() << " hotspots\n";
+          << " edges, " << analysis.hotspots.size() << " hotspots, "
+          << analysis.findings.size() << " findings\n";
         o << "  Open it in a browser to explore the architecture.\n";
         result.output = o.str();
         return result;
     }
 
     if (command == "characterize") {
-        const std::string out =
-            args.get("out", "tests/characterization_baseline.cpp");
+        const std::string out = args.get("out", "tests/characterization_baseline.cpp");
         CharacterizationOptions opts;
         opts.framework = args.get("framework", "catch2");
         if (args.has("max-files")) {
@@ -197,7 +309,8 @@ CliResult run_cli(const std::vector<std::string>& argv) {
         o << "Characterization baseline written to " << out << "\n";
         o << "  Pins " << analysis.scan.total_files << " files, "
           << analysis.scan.total_functions << " functions, "
-          << analysis.scan.total_loc << " LOC.\n";
+          << analysis.scan.total_loc << " LOC, "
+          << analysis.top_functions.size() << " complexity ceilings.\n";
         o << "  Compile and run it, then commit BEFORE changing any code.\n";
         result.output = o.str();
         return result;
@@ -253,6 +366,7 @@ CliResult run_cli(const std::vector<std::string>& argv) {
         const fs::path map_path = base / "rescue-map.html";
         const fs::path plan_path = base / "rescue-PLAN.md";
         const fs::path json_path = base / "rescue-scan.json";
+        const fs::path sarif_path = base / "rescue.sarif";
         const fs::path test_path = base / "tests" / "characterization_baseline.cpp";
 
         MigrationType type = MigrationType::MakeToCMake;
@@ -263,6 +377,7 @@ CliResult run_cli(const std::vector<std::string>& argv) {
         bool ok = true;
         ok = write_file(map_path, render_html_map(analysis)) && ok;
         ok = write_file(json_path, analysis_to_json(analysis)) && ok;
+        ok = write_file(sarif_path, analysis_to_sarif(analysis)) && ok;
         ok = write_file(plan_path, plan_to_markdown(build_migration_plan(analysis, type))) && ok;
         ok = write_file(test_path, generate_characterization_suite(analysis)) && ok;
 
@@ -275,9 +390,11 @@ CliResult run_cli(const std::vector<std::string>& argv) {
         o << "Rescue report generated in " << dir << "\n\n";
         o << "  " << map_path.string() << "  (open in a browser)\n";
         o << "  " << json_path.string() << "\n";
+        o << "  " << sarif_path.string() << "  (GitHub code scanning)\n";
         o << "  " << plan_path.string() << "\n";
         o << "  " << test_path.string() << "\n\n";
-        o << "System health: " << static_cast<int>(analysis.health_score) << "/100\n";
+        o << "System health: " << static_cast<int>(analysis.health_score) << "/100, "
+          << analysis.findings.size() << " findings\n";
         result.output = o.str();
         return result;
     }

@@ -20,11 +20,14 @@ else()
 endif()
 
 add_library(rescue_core STATIC
+    src/lexer.cpp
     src/scanner.cpp
     src/graph.cpp
     src/html_map.cpp
     src/characterization.cpp
     src/migration.cpp
+    src/diff.cpp
+    src/sarif.cpp
     src/cli.cpp
 )
 target_include_directories(rescue_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)

@@ -12,8 +12,14 @@ struct Function {
     std::string name;
     std::string signature;
     int line = 0;
+    int end_line = 0;
     bool is_definition = false;
     int complexity = 1;
+    int param_count = 0;
+    int nesting_depth = 0;
+    bool is_static = false;
+    bool is_template = false;
+    std::string return_type;
 };
 
 struct SourceFile {
@@ -24,6 +30,9 @@ struct SourceFile {
     int code_lines = 0;
     int comment_lines = 0;
     int blank_lines = 0;
+    int max_nesting = 0;
+    bool has_include_guard = false;
+    bool uses_pragma_once = false;
     std::vector<std::string> includes_quoted;
     std::vector<std::string> includes_angle;
     std::vector<Function> functions;
@@ -58,6 +67,8 @@ struct RepoScan {
     int total_functions = 0;
     int total_loc = 0;
     int total_todos = 0;
+    int total_headers = 0;
+    int total_comments = 0;
 
     // path -> index into files
     std::map<std::string, int> by_path;

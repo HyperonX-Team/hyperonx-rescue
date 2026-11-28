@@ -64,12 +64,22 @@ jobs:
         shell: bash
         run: |
           if [ "${{ matrix.os }}" = "windows-latest" ]; then
-            ./build/Release/rescue.exe report examples/legacy-demo --out-dir rescue-out
-            ./build/Release/rescue.exe scan examples/legacy-demo --json rescue-out/scan.json
+            BIN=./build/Release/rescue.exe
           else
-            ./build/rescue report examples/legacy-demo --out-dir rescue-out
-            ./build/rescue scan examples/legacy-demo --json rescue-out/scan.json
+            BIN=./build/rescue
           fi
+          "$BIN" report examples/legacy-demo --out-dir rescue-out
+          "$BIN" scan examples/legacy-demo --json rescue-out/scan.json
+          "$BIN" sarif examples/legacy-demo --out rescue-out/rescue.sarif
+          # Diff the demo against itself: must be a clean, no-regression pass.
+          "$BIN" diff examples/legacy-demo examples/legacy-demo --format json > rescue-out/selfdiff.json
+          grep -q '"regression":false' rescue-out/selfdiff.json
+          echo "self-diff clean"
+
+      - name: Validate SARIF is well-formed JSON
+        shell: bash
+        run: |
+          node -e "const s=require('./rescue-out/rescue.sarif'); if(s.version!=='2.1.0') process.exit(1); if(!s.runs[0].results.length) process.exit(1); console.log('SARIF ok:', s.runs[0].results.length, 'results');"
 
       - name: Verify characterization baseline compiles and passes
         shell: bash
@@ -99,3 +109,35 @@ jobs:
           name: rescue-report-${{ matrix.os }}-${{ strategy.job-index }}
           path: rescue-out/
           retention-days: 14
+
+  sanitizers:
+    name: ASan + UBSan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure with sanitizers
+        run: |
+          cmake -S . -B build-san -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_CXX_COMPILER=clang++ \
+            -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer -g"
+      - name: Build
+        run: cmake --build build-san --parallel
+      - name: Run tests under sanitizers
+        run: ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 ./build-san/rescue_tests
+      - name: Exercise CLI commands under sanitizers
+        run: |
+          ./build-san/rescue report examples/legacy-demo --out-dir san-out
+          ./build-san/rescue diff examples/legacy-demo examples/legacy-demo > /dev/null
+          ./build-san/rescue sarif examples/legacy-demo > /dev/null
+
+  clang-format:
+    name: Format check
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install clang-format
+        run: sudo apt-get update && sudo apt-get install -y clang-format
+      - name: Check formatting
+        run: |
+          find src tests -name '*.cpp' -o -name '*.hpp' | xargs clang-format --dry-run --Werror

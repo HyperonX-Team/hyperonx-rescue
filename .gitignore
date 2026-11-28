@@ -1,6 +1,8 @@
 # Build output
 /build/
 /build-*/
+/build-clean/
+/san-out/
 /out/
 /dist/
 cmake-build-*/

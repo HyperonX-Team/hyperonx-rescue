@@ -30,25 +30,38 @@ Rescue report generated in ./legacy-service
 
   rescue-map.html   (open in a browser)
   rescue-scan.json
+  rescue.sarif      (GitHub code scanning)
   rescue-PLAN.md
   tests/characterization_baseline.cpp
 
-System health: 81/100
+System health: 81/100, 7 findings
 ```
 
-Open `rescue-map.html`: a self-contained, interactive force-directed graph of your
-architecture. Risk-coloured nodes, hotspots ranked "fix first", click any file for
-fan-in/fan-out, complexity, and coupling. No server, no CDN, no dependencies — one file.
+Open `rescue-map.html`: a self-contained, interactive **dashboard** of your architecture.
+A force-directed dependency graph, a complexity-distribution histogram, a live search box,
+and switchable tables for hotspots, findings, complexity, and topological build order.
+Risk-coloured nodes, click any file for fan-in/fan-out, complexity, nesting, comment ratio,
+guards and per-file findings. No server, no CDN, no dependencies — one file.
 
 ## What it actually does
 
 | Command | Output |
 |---|---|
-| `rescue scan <repo>` | File/function/LOC inventory, coupling metrics, health score, hotspots |
-| `rescue map <repo>` | Self-contained interactive HTML architecture graph |
+| `rescue scan <repo>` | File/function/LOC inventory, coupling, complexity, health score, findings |
+| `rescue map <repo>` | Self-contained interactive HTML dashboard (graph + 5 views) |
 | `rescue characterize <repo>` | Compilable C++ baseline suite that fails on structural drift |
 | `rescue plan <repo>` | Risk-rated, ordered migration steps as Markdown or JSON |
+| `rescue diff <before> <after>` | Structural diff with a SAFE / REGRESSION verdict and exit code |
+| `rescue sarif <repo>` | SARIF 2.1.0 for GitHub code scanning / any SARIF consumer |
 | `rescue report <repo>` | All of the above in one pass |
+
+### Why the parse is real, not regex
+
+Earlier analyzers guess from raw text and count `if` inside strings and comments. Rescue
+ships a **hand-written C/C++ lexer** (`src/lexer.cpp`) that tokenizes strings (including raw
+strings), char literals, comments, and preprocessor lines with continuations. Every metric —
+function detection, cyclomatic complexity, include edges, TODO tracking — is computed from
+tokens, so the numbers hold up on real code.
 
 ### First product scope (deliberate)
 
@@ -89,38 +102,58 @@ rescue plan ./legacy-service --type make-to-cmake --format json
 # Baseline before you touch anything
 rescue characterize ./legacy-service --out tests/characterization_baseline.cpp
 g++ -std=c++17 tests/characterization_baseline.cpp -o baseline && ./baseline
+
+# Prove a migration step didn't regress the system (exit 1 on regression)
+rescue diff ./legacy-service-before ./legacy-service-after --out DIFF.md
+
+# Feed findings into GitHub code scanning
+rescue sarif ./legacy-service --out rescue.sarif
+```
+
+### Migrating safely: the diff gate
+
+`rescue diff` compares two snapshots and returns a machine-checkable verdict. It exits
+`1` when health drops, new cycles appear, new hotspots appear, or too many files got
+riskier — so you can gate a PR on "this refactor actually helped":
+
+```bash
+rescue diff before/ after/ || echo "blocking: structural regression"
 ```
 
 ### What "characterization tests" means here
 
 Rescue pins **structural facts** it can verify — file inventory, LOC budget,
-function counts, coupling. It deliberately does **not** fabricate behavioral
-assertions it cannot check. Behavioral tests for real logic are listed for a human
-to write, against the exact functions the map identifies. That honesty is the point:
-a false sense of safety is worse than none.
+function counts, header guards, and per-function complexity ceilings. It deliberately does
+**not** fabricate behavioral assertions it cannot check. Behavioral tests for real logic
+are listed for a human to write, against the exact functions the map identifies. That
+honesty is the point: a false sense of safety is worse than none.
 
 ## How it works
 
 ```
-scanner  →  graph  →  ┬─ html_map        (interactive report)
-                      ├─ characterization (behavior baseline)
-                      └─ migration        (reviewable plan)
+            ┌─ lexer (tokens: strings, comments, preprocessor)
+input C/C++ ┤
+            └─ scanner → graph ──┬─ html_map        (interactive dashboard)
+                                 ├─ characterization (behavior baseline)
+                                 ├─ migration        (reviewable plan)
+                                 ├─ diff             (regression gate)
+                                 └─ sarif            (code scanning)
 ```
 
-- **Scanner** walks the tree, parses includes, estimates per-function cyclomatic
-  complexity from branch/boolean-operator density, and records TODO/FIXME/HACK markers
-  as debt signals.
+- **Lexer** tokenizes real C/C++ so keywords in strings/comments never skew metrics.
+- **Scanner** walks the tree, extracts functions (definition vs declaration, params,
+  nesting), includes, TODO/FIXME/HACK markers, and header guards — all from tokens.
 - **Graph** builds the include dependency graph, computes fan-in/fan-out, instability,
-  a composite risk score, topological build order, cycle detection, and a health score.
+  a composite risk score, topological build order, cycle detection, findings, and health.
 - **Outputs** are pure functions of the analysis — deterministic and diffable.
 
 ### Risk model
 
 ```
-risk = 0.55·complexity + 0.20·coupling + 0.15·volume + 0.10·debt_markers
+risk = 0.50·complexity + 0.18·coupling + 0.14·volume + 0.10·nesting + 0.08·debt
 ```
 
-Files ≥ 55 are hotspots. Complexity dominates because cyclomatic complexity > 10 is the
+Files ≥ 45 are hotspots. Complexity dominates because cyclomatic complexity > 10 is the
 single strongest predictor of where bugs and fear live.
 
 ## Design principles
