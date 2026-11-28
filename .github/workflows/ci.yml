@@ -79,7 +79,7 @@ jobs:
       - name: Validate SARIF is well-formed JSON
         shell: bash
         run: |
-          node -e "const s=require('./rescue-out/rescue.sarif'); if(s.version!=='2.1.0') process.exit(1); if(!s.runs[0].results.length) process.exit(1); console.log('SARIF ok:', s.runs[0].results.length, 'results');"
+          node -e "const fs=require('fs'); const s=JSON.parse(fs.readFileSync('rescue-out/rescue.sarif','utf8')); if(s.version!=='2.1.0'){console.error('bad version');process.exit(1);} if(!s.runs||!s.runs[0].results.length){console.error('no results');process.exit(1);} console.log('SARIF ok:', s.runs[0].results.length, 'results');"
 
       - name: Verify characterization baseline compiles and passes
         shell: bash

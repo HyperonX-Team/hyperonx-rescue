@@ -24,8 +24,7 @@ inline bool ends_with(const std::string& value, const std::string& suffix) {
 }
 
 inline bool starts_with(const std::string& value, const std::string& prefix) {
-    return value.size() >= prefix.size() &&
-           value.compare(0, prefix.size(), prefix) == 0;
+    return value.size() >= prefix.size() && value.compare(0, prefix.size(), prefix) == 0;
 }
 
 inline std::string trim(const std::string& s) {
@@ -84,15 +83,15 @@ inline std::vector<std::string> split_lines(const std::string& text) {
 }
 
 inline bool is_source_extension(const std::string& ext) {
-    static const std::vector<std::string> exts = {
-        ".c", ".cc", ".cpp", ".cxx", ".c++", ".h", ".hh", ".hpp", ".hxx", ".h++", ".inl", ".ipp"};
+    static const std::vector<std::string> exts = {".c",  ".cc",  ".cpp", ".cxx", ".c++", ".h",
+                                                  ".hh", ".hpp", ".hxx", ".h++", ".inl", ".ipp"};
     const std::string lowered = to_lower(ext);
     return std::find(exts.begin(), exts.end(), lowered) != exts.end();
 }
 
 inline bool is_header_extension(const std::string& ext) {
-    static const std::vector<std::string> exts = {
-        ".h", ".hh", ".hpp", ".hxx", ".h++", ".inl", ".ipp"};
+    static const std::vector<std::string> exts = {".h",   ".hh",  ".hpp", ".hxx",
+                                                  ".h++", ".inl", ".ipp"};
     const std::string lowered = to_lower(ext);
     return std::find(exts.begin(), exts.end(), lowered) != exts.end();
 }
@@ -102,22 +101,32 @@ inline std::string escape_json(const std::string& s) {
     out.reserve(s.size() + 8);
     for (char c : s) {
         switch (c) {
-            case '"': out += "\\\""; break;
-            case '\\': out += "\\\\"; break;
-            case '\n': out += "\\n"; break;
-            case '\r': out += "\\r"; break;
-            case '\t': out += "\\t"; break;
-            default:
-                if (static_cast<unsigned char>(c) < 0x20) {
-                    char buf[8];
-                    std::snprintf(buf, sizeof(buf), "\\u%04x", static_cast<unsigned char>(c));
-                    out += buf;
-                } else {
-                    out.push_back(c);
-                }
+        case '"':
+            out += "\\\"";
+            break;
+        case '\\':
+            out += "\\\\";
+            break;
+        case '\n':
+            out += "\\n";
+            break;
+        case '\r':
+            out += "\\r";
+            break;
+        case '\t':
+            out += "\\t";
+            break;
+        default:
+            if (static_cast<unsigned char>(c) < 0x20) {
+                char buf[8];
+                std::snprintf(buf, sizeof(buf), "\\u%04x", static_cast<unsigned char>(c));
+                out += buf;
+            } else {
+                out.push_back(c);
+            }
         }
     }
     return out;
 }
 
-}  // namespace rescue
+} // namespace rescue

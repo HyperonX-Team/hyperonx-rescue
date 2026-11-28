@@ -16,7 +16,7 @@ std::string csv_safe(const std::string& path) {
     return out;
 }
 
-}  // namespace
+} // namespace
 
 std::string generate_characterization_suite(const AnalysisResult& r,
                                             const CharacterizationOptions& options) {
@@ -63,8 +63,7 @@ std::string generate_characterization_suite(const AnalysisResult& r,
         const auto& m = r.metrics[i];
         o << "    {\"" << escape_json(csv_safe(f.relative_path)) << "\", "
           << (f.is_header ? "true" : "false") << ", " << (m.guarded ? "true" : "false") << ", "
-          << m.loc << ", " << m.function_count << ", " << m.fan_in << ", " << m.fan_out
-          << "},\n";
+          << m.loc << ", " << m.function_count << ", " << m.fan_in << ", " << m.fan_out << "},\n";
         ++emitted;
     }
     o << "};\n";
@@ -82,13 +81,15 @@ std::string generate_characterization_suite(const AnalysisResult& r,
     o << "static const FunctionBaseline kFunctions[] = {\n";
     int fcount = 0;
     for (const auto& fm : r.top_functions) {
-        if (fcount >= options.max_functions) break;
+        if (fcount >= options.max_functions)
+            break;
         o << "    {\"" << escape_json(csv_safe(fm.file)) << "\", \"" << escape_json(fm.name)
           << "\", " << fm.line << ", " << fm.complexity << ", " << fm.params << "},\n";
         ++fcount;
     }
     o << "};\n";
-    o << "static const std::size_t kFunctionCount = sizeof(kFunctions) / sizeof(kFunctions[0]);\n\n";
+    o << "static const std::size_t kFunctionCount = sizeof(kFunctions) / "
+         "sizeof(kFunctions[0]);\n\n";
 
     o << R"CPP(
 struct TestCase {
@@ -112,13 +113,15 @@ static bool check(bool cond, const std::string& label, std::string& detail) {
 static bool test_file_inventory(std::string& detail) {
     return check(kBaselineCount == )CPP";
     o << r.scan.total_files << R"CPP(,
-                 "expected )CPP" << r.scan.total_files << R"CPP( files", detail);
+                 "expected )CPP"
+      << r.scan.total_files << R"CPP( files", detail);
 }
 
 static bool test_loc_budget(std::string& detail) {
     long total = 0;
     for (std::size_t i = 0; i < kBaselineCount; ++i) total += kBaseline[i].loc;
-    const long expected = )CPP" << r.scan.total_loc << R"CPP(;
+    const long expected = )CPP"
+      << r.scan.total_loc << R"CPP(;
     const long tolerance = expected / 10 + 5;
     return check(std::labs(total - expected) <= tolerance,
                  "loc within 10% of " + std::to_string(expected), detail);
@@ -127,8 +130,10 @@ static bool test_loc_budget(std::string& detail) {
 static bool test_function_inventory(std::string& detail) {
     long total = 0;
     for (std::size_t i = 0; i < kBaselineCount; ++i) total += kBaseline[i].function_count;
-    return check(total == )CPP" << r.scan.total_functions << R"CPP(,
-                 "expected )CPP" << r.scan.total_functions << R"CPP( functions in inventory", detail);
+    return check(total == )CPP"
+      << r.scan.total_functions << R"CPP(,
+                 "expected )CPP"
+      << r.scan.total_functions << R"CPP( functions in inventory", detail);
 }
 
 static bool test_headers_are_guarded(std::string& detail) {
@@ -191,4 +196,4 @@ int main() {
     return o.str();
 }
 
-}  // namespace rescue
+} // namespace rescue

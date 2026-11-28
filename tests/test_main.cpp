@@ -22,29 +22,31 @@ namespace {
 int g_passed = 0;
 int g_failed = 0;
 
-#define CHECK(cond)                                                          \
-    do {                                                                     \
-        if (cond) {                                                          \
-            ++g_passed;                                                      \
-        } else {                                                             \
-            ++g_failed;                                                      \
-            std::printf("  FAIL: %s (line %d)\n", #cond, __LINE__);          \
-        }                                                                    \
+#define CHECK(cond)                                                                                \
+    do {                                                                                           \
+        if (cond) {                                                                                \
+            ++g_passed;                                                                            \
+        } else {                                                                                   \
+            ++g_failed;                                                                            \
+            std::printf("  FAIL: %s (line %d)\n", #cond, __LINE__);                                \
+        }                                                                                          \
     } while (0)
 
-#define CHECK_EQ(a, b)                                                       \
-    do {                                                                     \
-        auto _a = (a);                                                       \
-        auto _b = (b);                                                       \
-        if (_a == _b) {                                                      \
-            ++g_passed;                                                      \
-        } else {                                                             \
-            ++g_failed;                                                      \
-            std::printf("  FAIL: %s == %s (line %d)\n", #a, #b, __LINE__);   \
-        }                                                                    \
+#define CHECK_EQ(a, b)                                                                             \
+    do {                                                                                           \
+        auto _a = (a);                                                                             \
+        auto _b = (b);                                                                             \
+        if (_a == _b) {                                                                            \
+            ++g_passed;                                                                            \
+        } else {                                                                                   \
+            ++g_failed;                                                                            \
+            std::printf("  FAIL: %s == %s (line %d)\n", #a, #b, __LINE__);                         \
+        }                                                                                          \
     } while (0)
 
-std::string demo_path() { return std::string(RESCUE_SOURCE_DIR) + "/examples/legacy-demo"; }
+std::string demo_path() {
+    return std::string(RESCUE_SOURCE_DIR) + "/examples/legacy-demo";
+}
 
 void test_util() {
     std::printf("test_util\n");
@@ -66,18 +68,18 @@ void test_util() {
 void test_lexer() {
     std::printf("test_lexer\n");
     // Strings and comments must not be tokenized as identifiers/keywords.
-    const std::string src =
-        "#include <string>\n"
-        "// if this were code it would be a keyword\n"
-        "const char* s = \"if (x) { for } while\";\n"
-        "int f(int a) { if (a) return 1; return 0; }\n";
+    const std::string src = "#include <string>\n"
+                            "// if this were code it would be a keyword\n"
+                            "const char* s = \"if (x) { for } while\";\n"
+                            "int f(int a) { if (a) return 1; return 0; }\n";
     const auto lx = rescue::lex(src);
     int identifiers_named_if = 0;
     int decision_count = 0;
     for (const auto& t : lx.tokens) {
         if (t.kind == rescue::TokenKind::Identifier && t.text == "if") {
             ++identifiers_named_if;
-            if (rescue::is_decision_keyword(t.text)) ++decision_count;
+            if (rescue::is_decision_keyword(t.text))
+                ++decision_count;
         }
     }
     // Only the real `if` in the function body, not the ones in the string/comment.
@@ -99,7 +101,8 @@ void test_lexer() {
     const auto lx3 = rescue::lex("auto s = R\"x(he said \"hi\")x\"; int after = 1;\n");
     bool saw_after = false;
     for (const auto& t : lx3.tokens) {
-        if (t.kind == rescue::TokenKind::Identifier && t.text == "after") saw_after = true;
+        if (t.kind == rescue::TokenKind::Identifier && t.text == "after")
+            saw_after = true;
     }
     CHECK(saw_after);
 
@@ -137,7 +140,8 @@ void test_scanner_on_demo() {
 
     bool found_edge = false;
     for (const auto& f : scan.files) {
-        if (!f.dependencies.empty()) found_edge = true;
+        if (!f.dependencies.empty())
+            found_edge = true;
     }
     CHECK(found_edge);
 
@@ -146,7 +150,8 @@ void test_scanner_on_demo() {
     for (const auto& f : scan.files) {
         for (const auto& fn : f.functions) {
             CHECK(fn.complexity >= 1);
-            if (fn.is_definition && fn.complexity >= 10) found_complex = true;
+            if (fn.is_definition && fn.complexity >= 10)
+                found_complex = true;
         }
     }
     CHECK(found_complex);
@@ -186,11 +191,14 @@ void test_analysis() {
 
     // Build order must respect dependencies: every dependency appears earlier.
     std::map<std::string, int> pos;
-    for (size_t i = 0; i < analysis.build_order.size(); ++i) pos[analysis.build_order[i]] = static_cast<int>(i);
+    for (size_t i = 0; i < analysis.build_order.size(); ++i)
+        pos[analysis.build_order[i]] = static_cast<int>(i);
     for (const auto& f : analysis.scan.files) {
-        if (!pos.count(f.relative_path)) continue;  // cycle member
+        if (!pos.count(f.relative_path))
+            continue; // cycle member
         for (const auto& dep : f.dependencies) {
-            if (pos.count(dep)) CHECK(pos[dep] < pos[f.relative_path]);
+            if (pos.count(dep))
+                CHECK(pos[dep] < pos[f.relative_path]);
         }
     }
 }
@@ -231,8 +239,7 @@ void test_characterization() {
 void test_migration_plan() {
     std::printf("test_migration_plan\n");
     const auto analysis = rescue::analyze(rescue::scan_repository(demo_path()));
-    for (auto type : {rescue::MigrationType::MakeToCMake,
-                      rescue::MigrationType::UntestedToTested,
+    for (auto type : {rescue::MigrationType::MakeToCMake, rescue::MigrationType::UntestedToTested,
                       rescue::MigrationType::MonolithToModules}) {
         const auto plan = rescue::build_migration_plan(analysis, type);
         CHECK(!plan.steps.empty());
@@ -307,8 +314,8 @@ void test_cli() {
         CHECK(r.output.find("Most complex functions:") != std::string::npos);
     }
     {
-        auto r = rescue::run_cli({"plan", demo_path(), "--format", "json", "--type",
-                                  "monolith-to-modules"});
+        auto r = rescue::run_cli(
+            {"plan", demo_path(), "--format", "json", "--type", "monolith-to-modules"});
         CHECK_EQ(r.exit_code, 0);
         CHECK(r.output.front() == '{');
     }
@@ -320,7 +327,8 @@ void test_cli() {
     {
         auto r = rescue::run_cli({"diff", demo_path()});
         CHECK_EQ(r.exit_code, 1);
-        CHECK(r.error.find("two") != std::string::npos || r.error.find("baseline") != std::string::npos);
+        CHECK(r.error.find("two") != std::string::npos ||
+              r.error.find("baseline") != std::string::npos);
     }
     {
         auto r = rescue::run_cli({"sarif", demo_path()});
@@ -334,7 +342,7 @@ void test_cli() {
     }
 }
 
-}  // namespace
+} // namespace
 
 int main() {
     std::printf("HyperonX Rescue - core test suite\n");

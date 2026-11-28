@@ -16,29 +16,29 @@ enum class TokenKind {
     StringLiteral,
     CharLiteral,
     Punctuation,
-    Preprocessor,   // whole `#...` logical line (continuations joined)
+    Preprocessor, // whole `#...` logical line (continuations joined)
     Comment,
     Whitespace,
 };
 
 struct Token {
     TokenKind kind;
-    std::string text;   // raw text (for Preprocessor/Comment the full span)
-    int line = 0;       // 1-based line where the token starts
-    int column = 0;     // 1-based column
+    std::string text; // raw text (for Preprocessor/Comment the full span)
+    int line = 0;     // 1-based line where the token starts
+    int column = 0;   // 1-based column
 };
 
 // Per-line classification produced alongside tokens.
 struct LineInfo {
     bool has_code = false;
     bool has_comment = false;
-    bool only_comment = false;  // comment with no code
+    bool only_comment = false; // comment with no code
     bool blank = true;
 };
 
 struct LexResult {
     std::vector<Token> tokens;
-    std::vector<LineInfo> lines;   // index 0 == line 1
+    std::vector<LineInfo> lines; // index 0 == line 1
     bool ok = true;
 };
 
@@ -50,4 +50,4 @@ bool is_decision_keyword(const std::string& ident);
 // True if the identifier is a control-flow keyword (never a function name).
 bool is_control_keyword(const std::string& ident);
 
-}  // namespace rescue
+} // namespace rescue

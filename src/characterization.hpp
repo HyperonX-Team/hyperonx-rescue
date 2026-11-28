@@ -7,7 +7,7 @@
 namespace rescue {
 
 struct CharacterizationOptions {
-    std::string framework = "catch2";  // catch2 | gtest | assert
+    std::string framework = "catch2"; // catch2 | gtest | assert
     int max_files = 40;
     int max_functions = 60;
 };
@@ -18,4 +18,4 @@ struct CharacterizationOptions {
 std::string generate_characterization_suite(const AnalysisResult& result,
                                             const CharacterizationOptions& options = {});
 
-}  // namespace rescue
+} // namespace rescue

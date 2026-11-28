@@ -40,20 +40,30 @@ struct SourceFile {
     // Edges to other scanned files (resolved includes).
     std::vector<std::string> dependencies;
 
-    int loc() const { return code_lines + comment_lines; }
+    int loc() const {
+        return code_lines + comment_lines;
+    }
 };
 
 enum class BuildSystem { None, Make, CMake, Autotools, Meson, Bazel, Other };
 
 inline const char* build_system_name(BuildSystem bs) {
     switch (bs) {
-        case BuildSystem::Make: return "Make";
-        case BuildSystem::CMake: return "CMake";
-        case BuildSystem::Autotools: return "Autotools";
-        case BuildSystem::Meson: return "Meson";
-        case BuildSystem::Bazel: return "Bazel";
-        case BuildSystem::Other: return "Other";
-        case BuildSystem::None: default: return "None";
+    case BuildSystem::Make:
+        return "Make";
+    case BuildSystem::CMake:
+        return "CMake";
+    case BuildSystem::Autotools:
+        return "Autotools";
+    case BuildSystem::Meson:
+        return "Meson";
+    case BuildSystem::Bazel:
+        return "Bazel";
+    case BuildSystem::Other:
+        return "Other";
+    case BuildSystem::None:
+    default:
+        return "None";
     }
 }
 
@@ -78,12 +88,12 @@ struct RepoScan {
 
 struct ScanOptions {
     int max_file_bytes = 4 * 1024 * 1024;
-    std::vector<std::string> exclude_dirs = {
-        "build", "out", "dist", ".git", "node_modules", "third_party", "extern", "vendor"};
+    std::vector<std::string> exclude_dirs = {"build",        "out",         "dist",   ".git",
+                                             "node_modules", "third_party", "extern", "vendor"};
 };
 
 RepoScan scan_repository(const fs::path& root, const ScanOptions& options = {});
 
 std::string scan_to_json(const RepoScan& scan);
 
-}  // namespace rescue
+} // namespace rescue

@@ -9,7 +9,7 @@ namespace rescue {
 
 struct FileDelta {
     std::string path;
-    std::string status;  // added | removed | modified | unchanged
+    std::string status; // added | removed | modified | unchanged
     int loc_delta = 0;
     int complexity_delta = 0;
     int function_delta = 0;
@@ -30,7 +30,7 @@ struct DiffResult {
     int hotspots_delta = 0;
     int cycles_delta = 0;
     int findings_delta = 0;
-    int regressions = 0;  // files whose risk went up meaningfully
+    int regressions = 0; // files whose risk went up meaningfully
     int improvements = 0;
     bool regression = false;
     std::string verdict;
@@ -44,4 +44,4 @@ std::string diff_to_markdown(const DiffResult& diff);
 // Exit code semantics: 0 no regression, 1 regression detected.
 std::string diff_to_json(const DiffResult& diff);
 
-}  // namespace rescue
+} // namespace rescue

@@ -26,10 +26,12 @@ struct NestingTracker {
     int max_depth = 0;
     void on_open() {
         ++depth;
-        if (depth > max_depth) max_depth = depth;
+        if (depth > max_depth)
+            max_depth = depth;
     }
     void on_close() {
-        if (depth > 0) --depth;
+        if (depth > 0)
+            --depth;
     }
 };
 
@@ -49,25 +51,35 @@ void extract_functions(SourceFile& file, const std::vector<Token>& tokens) {
         brace_depth_at[i] = depth;
         const Token& t = tokens[i];
         if (t.kind == TokenKind::Punctuation) {
-            if (t.text == "{") { ++depth; file_nesting.on_open(); }
-            else if (t.text == "}") { --depth; if (depth < 0) depth = 0; }
+            if (t.text == "{") {
+                ++depth;
+                file_nesting.on_open();
+            } else if (t.text == "}") {
+                --depth;
+                if (depth < 0)
+                    depth = 0;
+            }
         }
     }
     file.max_nesting = file_nesting.max_depth;
 
     for (size_t i = 1; i < tokens.size(); ++i) {
         const Token& t = tokens[i];
-        if (t.kind != TokenKind::Punctuation || t.text != "(") continue;
+        if (t.kind != TokenKind::Punctuation || t.text != "(")
+            continue;
         const Token& prev = tokens[i - 1];
-        if (prev.kind != TokenKind::Identifier) continue;
-        if (is_control_keyword(prev.text)) continue;
+        if (prev.kind != TokenKind::Identifier)
+            continue;
+        if (is_control_keyword(prev.text))
+            continue;
         // Array index / macro-like `FOO(...)` at statement level is ambiguous;
         // we require the call/def to be followed by a body brace or a `;`.
         if (brace_depth_at[i] != 0) {
             // Could be a member function inside a class body (depth 1). Allow depth 1
             // when the enclosing construct looks like a type, but keep it simple:
             // only top-level and single-level (class) scopes are candidates.
-            if (brace_depth_at[i] != 1) continue;
+            if (brace_depth_at[i] != 1)
+                continue;
         }
 
         // Find matching ')'
@@ -77,24 +89,32 @@ void extract_functions(SourceFile& file, const std::vector<Token>& tokens) {
         bool saw_comma = false;
         for (; j < tokens.size(); ++j) {
             const Token& tk = tokens[j];
-            if (tk.kind != TokenKind::Punctuation) continue;
-            if (tk.text == "(") ++paren;
+            if (tk.kind != TokenKind::Punctuation)
+                continue;
+            if (tk.text == "(")
+                ++paren;
             else if (tk.text == ")") {
                 --paren;
-                if (paren == 0) break;
+                if (paren == 0)
+                    break;
             } else if (tk.text == "," && paren == 1) {
                 saw_comma = true;
                 ++param_count;
             }
         }
-        if (j >= tokens.size()) continue;
-        if (paren != 0) continue;
+        if (j >= tokens.size())
+            continue;
+        if (paren != 0)
+            continue;
 
         // Count params: commas + 1 if there is a non-empty parameter list.
         bool empty_params = true;
         for (size_t k = i + 1; k < j; ++k) {
             if (!(tokens[k].kind == TokenKind::Punctuation && tokens[k].text == " ")) {
-                if (tokens[k].kind != TokenKind::Comment) { empty_params = false; break; }
+                if (tokens[k].kind != TokenKind::Comment) {
+                    empty_params = false;
+                    break;
+                }
             }
         }
         int params = empty_params ? 0 : (saw_comma ? param_count + 1 : 1);
@@ -107,23 +127,48 @@ void extract_functions(SourceFile& file, const std::vector<Token>& tokens) {
         int qualifier_tokens = 0;
         while (k < tokens.size()) {
             const Token& tk = tokens[k];
-            if (tk.kind == TokenKind::Preprocessor || tk.kind == TokenKind::Comment) { ++k; continue; }
+            if (tk.kind == TokenKind::Preprocessor || tk.kind == TokenKind::Comment) {
+                ++k;
+                continue;
+            }
             if (tk.kind == TokenKind::Punctuation) {
-                if (tk.text == "{") { is_def = true; break; }
-                if (tk.text == ";") { is_def = false; break; }
-                if (tk.text == "}") { gave_up = true; break; }
-                if (tk.text == ":" || tk.text == ",") { gave_up = true; break; }
+                if (tk.text == "{") {
+                    is_def = true;
+                    break;
+                }
+                if (tk.text == ";") {
+                    is_def = false;
+                    break;
+                }
+                if (tk.text == "}") {
+                    gave_up = true;
+                    break;
+                }
+                if (tk.text == ":" || tk.text == ",") {
+                    gave_up = true;
+                    break;
+                }
             }
             if (tk.kind == TokenKind::Identifier) {
                 // qualifiers like const, noexcept, override, final, -> ReturnType
                 ++qualifier_tokens;
-                if (qualifier_tokens > 6) { gave_up = true; break; }
+                if (qualifier_tokens > 6) {
+                    gave_up = true;
+                    break;
+                }
             }
-            if (tk.kind == TokenKind::Punctuation && tk.text == "-") { ++k; continue; }
-            if (tk.kind == TokenKind::Punctuation && tk.text == ">") { ++k; continue; }
+            if (tk.kind == TokenKind::Punctuation && tk.text == "-") {
+                ++k;
+                continue;
+            }
+            if (tk.kind == TokenKind::Punctuation && tk.text == ">") {
+                ++k;
+                continue;
+            }
             ++k;
         }
-        if (gave_up || k >= tokens.size()) continue;
+        if (gave_up || k >= tokens.size())
+            continue;
 
         Function fn;
         fn.name = prev.text;
@@ -137,7 +182,8 @@ void extract_functions(SourceFile& file, const std::vector<Token>& tokens) {
                 fn.is_static = true;
                 break;
             }
-            if (tokens[b].line < prev.line - 2) break;
+            if (tokens[b].line < prev.line - 2)
+                break;
             if (tokens[b].kind == TokenKind::Punctuation &&
                 (tokens[b].text == ";" || tokens[b].text == "{" || tokens[b].text == "}")) {
                 break;
@@ -148,8 +194,10 @@ void extract_functions(SourceFile& file, const std::vector<Token>& tokens) {
         std::string sig = prev.text + "(";
         for (size_t p = i + 1; p < j; ++p) {
             const Token& pt = tokens[p];
-            if (pt.kind == TokenKind::Comment) continue;
-            if (pt.kind == TokenKind::Preprocessor) continue;
+            if (pt.kind == TokenKind::Comment)
+                continue;
+            if (pt.kind == TokenKind::Preprocessor)
+                continue;
             sig += pt.text;
         }
         sig += ")";
@@ -163,20 +211,22 @@ void extract_functions(SourceFile& file, const std::vector<Token>& tokens) {
             int max_nest = 0;
             for (size_t b = k; b < tokens.size(); ++b) {
                 const Token& bt = tokens[b];
-                if (bt.kind == TokenKind::Comment || bt.kind == TokenKind::Preprocessor) continue;
+                if (bt.kind == TokenKind::Comment || bt.kind == TokenKind::Preprocessor)
+                    continue;
                 if (bt.kind == TokenKind::Punctuation) {
                     if (bt.text == "{") {
                         ++body_depth;
                         started = true;
-                        if (body_depth > max_nest) max_nest = body_depth;
+                        if (body_depth > max_nest)
+                            max_nest = body_depth;
                     } else if (bt.text == "}") {
                         --body_depth;
                         if (started && body_depth <= 0) {
                             fn.end_line = bt.line;
                             break;
                         }
-                    } else if (bt.text == "?" ) {
-                        ++complexity;  // ternary
+                    } else if (bt.text == "?") {
+                        ++complexity; // ternary
                     }
                 } else if (bt.kind == TokenKind::Identifier) {
                     if (is_decision_keyword(bt.text)) {
@@ -185,30 +235,35 @@ void extract_functions(SourceFile& file, const std::vector<Token>& tokens) {
                     } else if (bt.text == "else") {
                         // `else if` handled by `if`; plain `else` adds a path.
                         ++complexity;
-                    } else if (bt.text == "&&" ) {
+                    } else if (bt.text == "&&") {
                         ++complexity;
                     }
                 }
                 // `&&` and `||` arrive as two punctuation tokens; handle here.
                 if (bt.kind == TokenKind::Punctuation && bt.text == "&") {
                     if (b + 1 < tokens.size() && tokens[b + 1].kind == TokenKind::Punctuation &&
-                        tokens[b + 1].text == "&") { ++complexity; }
+                        tokens[b + 1].text == "&") {
+                        ++complexity;
+                    }
                 }
                 if (bt.kind == TokenKind::Punctuation && bt.text == "|") {
                     if (b + 1 < tokens.size() && tokens[b + 1].kind == TokenKind::Punctuation &&
-                        tokens[b + 1].text == "|") { ++complexity; }
+                        tokens[b + 1].text == "|") {
+                        ++complexity;
+                    }
                 }
             }
             fn.complexity = complexity;
             fn.nesting_depth = max_nest;
-            if (fn.end_line == 0) fn.end_line = fn.line;
+            if (fn.end_line == 0)
+                fn.end_line = fn.line;
         } else {
             fn.end_line = fn.line;
         }
         file.functions.push_back(fn);
         // Skip past the body so we don't mis-detect nested calls as functions.
         if (is_def) {
-            i = k;  // continue from the '{'; the outer loop re-checks
+            i = k; // continue from the '{'; the outer loop re-checks
         }
     }
 }
@@ -243,15 +298,20 @@ void analyze_file(SourceFile& file, const std::string& content) {
             std::string logical;
             for (size_t k = 0; k < t.text.size(); ++k) {
                 char ch = t.text[k];
-                if (ch == '\\' && k + 1 < t.text.size() && t.text[k + 1] == '\n') { ++k; continue; }
-                if (ch == '\n') continue;
+                if (ch == '\\' && k + 1 < t.text.size() && t.text[k + 1] == '\n') {
+                    ++k;
+                    continue;
+                }
+                if (ch == '\n')
+                    continue;
                 logical.push_back(ch);
             }
             // Find `#include` then skip whitespace to the delimiter.
             auto inc_pos = logical.find("#include");
             if (inc_pos != std::string::npos) {
                 size_t p = inc_pos + 8;
-                while (p < logical.size() && (logical[p] == ' ' || logical[p] == '\t')) ++p;
+                while (p < logical.size() && (logical[p] == ' ' || logical[p] == '\t'))
+                    ++p;
                 if (p < logical.size() && logical[p] == '"') {
                     auto end = logical.find('"', p + 1);
                     if (end != std::string::npos) {
@@ -276,15 +336,18 @@ void analyze_file(SourceFile& file, const std::string& content) {
             static const char* markers[] = {"TODO", "FIXME", "HACK", "XXX", "BUG", "OPTIMIZE"};
             const std::string upper = [&] {
                 std::string s = t.text;
-                for (auto& ch : s) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+                for (auto& ch : s)
+                    ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
                 return s;
             }();
             for (const char* m : markers) {
                 auto pos = upper.find(m);
                 if (pos != std::string::npos) {
                     std::string rest = trim(t.text.substr(pos + std::strlen(m)));
-                    if (!rest.empty() && (rest[0] == ':' || rest[0] == '(')) rest = trim(rest.substr(1));
-                    if (!rest.empty() && rest.back() == ')') rest.pop_back();
+                    if (!rest.empty() && (rest[0] == ':' || rest[0] == '('))
+                        rest = trim(rest.substr(1));
+                    if (!rest.empty() && rest.back() == ')')
+                        rest.pop_back();
                     file.todos.push_back(std::string(m) + ": " + rest);
                     break;
                 }
@@ -303,18 +366,20 @@ void analyze_file(SourceFile& file, const std::string& content) {
                 }
                 break;
             }
-            if (t.kind != TokenKind::Comment) break;
+            if (t.kind != TokenKind::Comment)
+                break;
         }
     }
 
     extract_functions(file, lexed.tokens);
 }
 
-}  // namespace
+} // namespace
 
 const SourceFile* RepoScan::find(const std::string& relative_path) const {
     auto it = by_path.find(relative_path);
-    if (it == by_path.end()) return nullptr;
+    if (it == by_path.end())
+        return nullptr;
     return &files[static_cast<size_t>(it->second)];
 }
 
@@ -338,12 +403,12 @@ RepoScan scan_repository(const fs::path& root, const ScanOptions& options) {
             }
             continue;
         }
-        if (!it->is_regular_file(ec)) continue;
+        if (!it->is_regular_file(ec))
+            continue;
         const std::string filename = p.filename().string();
         if (filename == "Makefile" || filename == "makefile" || filename == "GNUmakefile" ||
-            filename == "CMakeLists.txt" || filename == "meson.build" ||
-            filename == "BUILD" || filename == "BUILD.bazel" || filename == "configure.ac" ||
-            filename == "configure.in") {
+            filename == "CMakeLists.txt" || filename == "meson.build" || filename == "BUILD" ||
+            filename == "BUILD.bazel" || filename == "configure.ac" || filename == "configure.in") {
             scan.build_files.push_back(fs::relative(p, root, ec).string());
         }
         if (is_source_extension(p.extension().string())) {
@@ -354,12 +419,25 @@ RepoScan scan_repository(const fs::path& root, const ScanOptions& options) {
     scan.build_system = BuildSystem::None;
     for (const auto& bf : scan.build_files) {
         const std::string name = fs::path(bf).filename().string();
-        if (name == "CMakeLists.txt") { scan.build_system = BuildSystem::CMake; break; }
-        if (name == "meson.build") { scan.build_system = BuildSystem::Meson; break; }
-        if (name == "BUILD" || name == "BUILD.bazel") { scan.build_system = BuildSystem::Bazel; break; }
-        if (name == "configure.ac" || name == "configure.in") { scan.build_system = BuildSystem::Autotools; break; }
+        if (name == "CMakeLists.txt") {
+            scan.build_system = BuildSystem::CMake;
+            break;
+        }
+        if (name == "meson.build") {
+            scan.build_system = BuildSystem::Meson;
+            break;
+        }
+        if (name == "BUILD" || name == "BUILD.bazel") {
+            scan.build_system = BuildSystem::Bazel;
+            break;
+        }
+        if (name == "configure.ac" || name == "configure.in") {
+            scan.build_system = BuildSystem::Autotools;
+            break;
+        }
         if (starts_with(name, "Makefile") || name == "makefile" || name == "GNUmakefile") {
-            if (scan.build_system == BuildSystem::None) scan.build_system = BuildSystem::Make;
+            if (scan.build_system == BuildSystem::None)
+                scan.build_system = BuildSystem::Make;
         }
     }
 
@@ -377,10 +455,9 @@ RepoScan scan_repository(const fs::path& root, const ScanOptions& options) {
         scan.files.push_back(std::move(file));
     }
 
-    std::sort(scan.files.begin(), scan.files.end(),
-              [](const SourceFile& a, const SourceFile& b) {
-                  return a.relative_path < b.relative_path;
-              });
+    std::sort(scan.files.begin(), scan.files.end(), [](const SourceFile& a, const SourceFile& b) {
+        return a.relative_path < b.relative_path;
+    });
 
     for (int i = 0; i < static_cast<int>(scan.files.size()); ++i) {
         scan.by_path[scan.files[static_cast<size_t>(i)].relative_path] = i;
@@ -410,7 +487,8 @@ RepoScan scan_repository(const fs::path& root, const ScanOptions& options) {
         scan.total_loc += f.loc();
         scan.total_todos += static_cast<int>(f.todos.size());
         scan.total_comments += f.comment_lines;
-        if (f.is_header) scan.total_headers++;
+        if (f.is_header)
+            scan.total_headers++;
     }
     scan.total_files = static_cast<int>(scan.files.size());
     return scan;
@@ -422,10 +500,10 @@ std::string scan_to_json(const RepoScan& scan) {
     o << "  \"project\": \"" << escape_json(scan.project_name) << "\",\n";
     o << "  \"root\": \"" << escape_json(scan.root) << "\",\n";
     o << "  \"build_system\": \"" << build_system_name(scan.build_system) << "\",\n";
-    o << "  \"totals\": {\"files\": " << scan.total_files << ", \"headers\": "
-      << scan.total_headers << ", \"functions\": " << scan.total_functions << ", \"loc\": "
-      << scan.total_loc << ", \"comment_lines\": " << scan.total_comments << ", \"todos\": "
-      << scan.total_todos << "},\n";
+    o << "  \"totals\": {\"files\": " << scan.total_files << ", \"headers\": " << scan.total_headers
+      << ", \"functions\": " << scan.total_functions << ", \"loc\": " << scan.total_loc
+      << ", \"comment_lines\": " << scan.total_comments << ", \"todos\": " << scan.total_todos
+      << "},\n";
     o << "  \"files\": [\n";
     for (size_t i = 0; i < scan.files.size(); ++i) {
         const auto& f = scan.files[i];
@@ -437,12 +515,13 @@ std::string scan_to_json(const RepoScan& scan) {
         o << "      \"comment_lines\": " << f.comment_lines << ",\n";
         o << "      \"blank_lines\": " << f.blank_lines << ",\n";
         o << "      \"max_nesting\": " << f.max_nesting << ",\n";
-        o << "      \"guarded\": " << ((f.has_include_guard || f.uses_pragma_once) ? "true" : "false")
-          << ",\n";
+        o << "      \"guarded\": "
+          << ((f.has_include_guard || f.uses_pragma_once) ? "true" : "false") << ",\n";
         o << "      \"functions\": [";
         for (size_t j = 0; j < f.functions.size(); ++j) {
             const auto& fn = f.functions[j];
-            if (j) o << ", ";
+            if (j)
+                o << ", ";
             o << "{\"name\": \"" << escape_json(fn.name) << "\", \"line\": " << fn.line
               << ", \"end_line\": " << fn.end_line << ", \"complexity\": " << fn.complexity
               << ", \"params\": " << fn.param_count << ", \"nesting\": " << fn.nesting_depth
@@ -452,19 +531,22 @@ std::string scan_to_json(const RepoScan& scan) {
         o << "],\n";
         o << "      \"includes\": [";
         for (size_t j = 0; j < f.includes_quoted.size(); ++j) {
-            if (j) o << ", ";
+            if (j)
+                o << ", ";
             o << "\"" << escape_json(f.includes_quoted[j]) << "\"";
         }
         o << "],\n";
         o << "      \"dependencies\": [";
         for (size_t j = 0; j < f.dependencies.size(); ++j) {
-            if (j) o << ", ";
+            if (j)
+                o << ", ";
             o << "\"" << escape_json(f.dependencies[j]) << "\"";
         }
         o << "],\n";
         o << "      \"todos\": [";
         for (size_t j = 0; j < f.todos.size(); ++j) {
-            if (j) o << ", ";
+            if (j)
+                o << ", ";
             o << "\"" << escape_json(f.todos[j]) << "\"";
         }
         o << "]\n";
@@ -474,4 +556,4 @@ std::string scan_to_json(const RepoScan& scan) {
     return o.str();
 }
 
-}  // namespace rescue
+} // namespace rescue

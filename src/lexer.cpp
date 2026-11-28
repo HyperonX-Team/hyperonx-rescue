@@ -8,17 +8,18 @@ namespace rescue {
 namespace {
 
 const std::unordered_set<std::string>& decision_keywords() {
-    static const std::unordered_set<std::string> kws = {
-        "if", "for", "while", "case", "catch", "switch"};
+    static const std::unordered_set<std::string> kws = {"if",   "for",   "while",
+                                                        "case", "catch", "switch"};
     return kws;
 }
 
 const std::unordered_set<std::string>& control_keywords() {
     static const std::unordered_set<std::string> kws = {
-        "if", "else", "for", "while", "switch", "case", "default", "do", "return",
-        "break", "continue", "goto", "sizeof", "alignof", "delete", "new", "throw",
-        "try", "catch", "co_await", "co_return", "co_yield", "static_assert",
-        "decltype", "noexcept", "typeid", "using", "typedef", "namespace"};
+        "if",       "else",     "for",       "while",    "switch",        "case",
+        "default",  "do",       "return",    "break",    "continue",      "goto",
+        "sizeof",   "alignof",  "delete",    "new",      "throw",         "try",
+        "catch",    "co_await", "co_return", "co_yield", "static_assert", "decltype",
+        "noexcept", "typeid",   "using",     "typedef",  "namespace"};
     return kws;
 }
 
@@ -30,7 +31,7 @@ bool is_ident_char(char c) {
     return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '$';
 }
 
-}  // namespace
+} // namespace
 
 bool is_decision_keyword(const std::string& ident) {
     return decision_keywords().count(ident) > 0;
@@ -100,7 +101,8 @@ LexResult lex(const std::string& src) {
                 ++j;
             }
             // Strip a trailing \r if present.
-            if (!text.empty() && text.back() == '\r') text.pop_back();
+            if (!text.empty() && text.back() == '\r')
+                text.pop_back();
             result.tokens.push_back({TokenKind::Preprocessor, text, start_line, start_col});
             while (static_cast<int>(result.lines.size()) < line) {
                 result.lines.push_back(LineInfo{});
@@ -127,7 +129,8 @@ LexResult lex(const std::string& src) {
                 }
                 ++j;
             }
-            if (j + 1 < n) j += 2;  // consume */
+            if (j + 1 < n)
+                j += 2; // consume */
             while (static_cast<int>(result.lines.size()) < line) {
                 result.lines.push_back(LineInfo{});
             }
@@ -135,9 +138,9 @@ LexResult lex(const std::string& src) {
             result.lines[static_cast<size_t>(comment_start_line - 1)].blank = false;
             result.lines[static_cast<size_t>(line - 1)].has_comment = true;
             result.lines[static_cast<size_t>(line - 1)].blank = false;
-            result.tokens.push_back(
-                {TokenKind::Comment, std::string(src.begin() + i, src.begin() + j),
-                 start_line, start_col});
+            result.tokens.push_back({TokenKind::Comment,
+                                     std::string(src.begin() + i, src.begin() + j), start_line,
+                                     start_col});
             i = j;
             col = 1;
             continue;
@@ -146,15 +149,16 @@ LexResult lex(const std::string& src) {
         // Line comment
         if (c == '/' && i + 1 < n && src[i + 1] == '/') {
             size_t j = i;
-            while (j < n && src[j] != '\n') ++j;
+            while (j < n && src[j] != '\n')
+                ++j;
             while (static_cast<int>(result.lines.size()) < line) {
                 result.lines.push_back(LineInfo{});
             }
             result.lines[static_cast<size_t>(line - 1)].has_comment = true;
             result.lines[static_cast<size_t>(line - 1)].blank = false;
-            result.tokens.push_back(
-                {TokenKind::Comment, std::string(src.begin() + i, src.begin() + j),
-                 start_line, start_col});
+            result.tokens.push_back({TokenKind::Comment,
+                                     std::string(src.begin() + i, src.begin() + j), start_line,
+                                     start_col});
             i = j;
             continue;
         }
@@ -174,7 +178,8 @@ LexResult lex(const std::string& src) {
                        (src[p + 1] == '"' || src[p + 1] == '\'')) {
                 is_string = true;
                 ++p;
-                if (src[p] == '\'') is_string = false;  // handled as char literal
+                if (src[p] == '\'')
+                    is_string = false; // handled as char literal
             }
             if (is_string && src[p] == '"') {
                 size_t j = p + 1;
@@ -191,23 +196,27 @@ LexResult lex(const std::string& src) {
                 } else {
                     while (j < n && src[j] != '"') {
                         if (src[j] == '\\' && j + 1 < n) {
-                            if (src[j + 1] == '\n') { ++line; }
+                            if (src[j + 1] == '\n') {
+                                ++line;
+                            }
                             j += 2;
                             continue;
                         }
-                        if (src[j] == '\n') ++line;
+                        if (src[j] == '\n')
+                            ++line;
                         ++j;
                     }
-                    if (j < n) ++j;  // closing quote
+                    if (j < n)
+                        ++j; // closing quote
                 }
                 while (static_cast<int>(result.lines.size()) < line) {
                     result.lines.push_back(LineInfo{});
                 }
                 result.lines[static_cast<size_t>(start_line - 1)].has_code = true;
                 result.lines[static_cast<size_t>(start_line - 1)].blank = false;
-                result.tokens.push_back(
-                    {TokenKind::StringLiteral, std::string(src.begin() + i, src.begin() + j),
-                     start_line, start_col});
+                result.tokens.push_back({TokenKind::StringLiteral,
+                                         std::string(src.begin() + i, src.begin() + j), start_line,
+                                         start_col});
                 i = j;
                 col = 1;
                 continue;
@@ -215,22 +224,25 @@ LexResult lex(const std::string& src) {
         }
 
         // Char literal
-        if (c == '\'' || ((c == 'L' || c == 'u' || c == 'U') && i + 1 < n &&
-                          src[i + 1] == '\'')) {
+        if (c == '\'' || ((c == 'L' || c == 'u' || c == 'U') && i + 1 < n && src[i + 1] == '\'')) {
             size_t j = (c == '\'') ? i + 1 : i + 2;
             while (j < n && src[j] != '\'') {
-                if (src[j] == '\\' && j + 1 < n) { j += 2; continue; }
+                if (src[j] == '\\' && j + 1 < n) {
+                    j += 2;
+                    continue;
+                }
                 ++j;
             }
-            if (j < n) ++j;
+            if (j < n)
+                ++j;
             while (static_cast<int>(result.lines.size()) < line) {
                 result.lines.push_back(LineInfo{});
             }
             result.lines[static_cast<size_t>(start_line - 1)].has_code = true;
             result.lines[static_cast<size_t>(start_line - 1)].blank = false;
-            result.tokens.push_back(
-                {TokenKind::CharLiteral, std::string(src.begin() + i, src.begin() + j),
-                 start_line, start_col});
+            result.tokens.push_back({TokenKind::CharLiteral,
+                                     std::string(src.begin() + i, src.begin() + j), start_line,
+                                     start_col});
             i = j;
             continue;
         }
@@ -239,8 +251,8 @@ LexResult lex(const std::string& src) {
         if (std::isdigit(static_cast<unsigned char>(c)) ||
             (c == '.' && i + 1 < n && std::isdigit(static_cast<unsigned char>(src[i + 1])))) {
             size_t j = i;
-            while (j < n && (std::isalnum(static_cast<unsigned char>(src[j])) ||
-                             src[j] == '.' || src[j] == '\'' || src[j] == '_')) {
+            while (j < n && (std::isalnum(static_cast<unsigned char>(src[j])) || src[j] == '.' ||
+                             src[j] == '\'' || src[j] == '_')) {
                 ++j;
             }
             while (static_cast<int>(result.lines.size()) < line) {
@@ -248,9 +260,9 @@ LexResult lex(const std::string& src) {
             }
             result.lines[static_cast<size_t>(start_line - 1)].has_code = true;
             result.lines[static_cast<size_t>(start_line - 1)].blank = false;
-            result.tokens.push_back(
-                {TokenKind::Number, std::string(src.begin() + i, src.begin() + j),
-                 start_line, start_col});
+            result.tokens.push_back({TokenKind::Number,
+                                     std::string(src.begin() + i, src.begin() + j), start_line,
+                                     start_col});
             col += static_cast<int>(j - i);
             i = j;
             continue;
@@ -259,15 +271,16 @@ LexResult lex(const std::string& src) {
         // Identifier / keyword
         if (is_ident_start(c)) {
             size_t j = i + 1;
-            while (j < n && is_ident_char(src[j])) ++j;
+            while (j < n && is_ident_char(src[j]))
+                ++j;
             while (static_cast<int>(result.lines.size()) < line) {
                 result.lines.push_back(LineInfo{});
             }
             result.lines[static_cast<size_t>(start_line - 1)].has_code = true;
             result.lines[static_cast<size_t>(start_line - 1)].blank = false;
-            result.tokens.push_back(
-                {TokenKind::Identifier, std::string(src.begin() + i, src.begin() + j),
-                 start_line, start_col});
+            result.tokens.push_back({TokenKind::Identifier,
+                                     std::string(src.begin() + i, src.begin() + j), start_line,
+                                     start_col});
             col += static_cast<int>(j - i);
             i = j;
             continue;
@@ -297,4 +310,4 @@ LexResult lex(const std::string& src) {
     return result;
 }
 
-}  // namespace rescue
+} // namespace rescue

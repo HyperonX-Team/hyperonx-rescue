@@ -13,21 +13,17 @@ std::string build_nodes_array(const AnalysisResult& r) {
     for (size_t i = 0; i < r.scan.files.size(); ++i) {
         const auto& f = r.scan.files[i];
         const auto& m = r.metrics[i];
-        if (i) o << ",";
+        if (i)
+            o << ",";
         o << "{\"id\":\"" << escape_json(f.relative_path) << "\""
           << ",\"label\":\"" << escape_json(fs::path(f.relative_path).filename().string()) << "\""
-          << ",\"header\":" << (f.is_header ? "true" : "false")
-          << ",\"loc\":" << m.loc
-          << ",\"fanIn\":" << m.fan_in
-          << ",\"fanOut\":" << m.fan_out
-          << ",\"complexity\":" << m.max_complexity
-          << ",\"avgComplexity\":" << m.avg_complexity
-          << ",\"functions\":" << m.function_count
-          << ",\"nesting\":" << m.max_nesting
+          << ",\"header\":" << (f.is_header ? "true" : "false") << ",\"loc\":" << m.loc
+          << ",\"fanIn\":" << m.fan_in << ",\"fanOut\":" << m.fan_out
+          << ",\"complexity\":" << m.max_complexity << ",\"avgComplexity\":" << m.avg_complexity
+          << ",\"functions\":" << m.function_count << ",\"nesting\":" << m.max_nesting
           << ",\"commentRatio\":" << m.comment_ratio
           << ",\"guarded\":" << (m.guarded ? "true" : "false")
-          << ",\"risk\":" << static_cast<int>(m.risk)
-          << ",\"todos\":" << f.todos.size() << "}";
+          << ",\"risk\":" << static_cast<int>(m.risk) << ",\"todos\":" << f.todos.size() << "}";
     }
     o << "]";
     return o.str();
@@ -39,7 +35,8 @@ std::string build_links_array(const AnalysisResult& r) {
     bool first = true;
     for (const auto& f : r.scan.files) {
         for (const auto& dep : f.dependencies) {
-            if (!first) o << ",";
+            if (!first)
+                o << ",";
             first = false;
             o << "{\"source\":\"" << escape_json(f.relative_path) << "\",\"target\":\""
               << escape_json(dep) << "\"}";
@@ -54,7 +51,8 @@ std::string build_findings_array(const AnalysisResult& r) {
     o << "[";
     bool first = true;
     for (const auto& f : r.findings) {
-        if (!first) o << ",";
+        if (!first)
+            o << ",";
         first = false;
         o << "{\"rule\":\"" << escape_json(f.rule) << "\",\"severity\":\""
           << escape_json(f.severity) << "\",\"message\":\"" << escape_json(f.message)
@@ -71,14 +69,15 @@ std::string build_histogram(const AnalysisResult& r) {
     for (int b = 0; b < 6; ++b) {
         auto it = r.complexity_histogram.find(std::to_string(b));
         int count = it == r.complexity_histogram.end() ? 0 : it->second;
-        if (b) o << ",";
+        if (b)
+            o << ",";
         o << count;
     }
     o << "]";
     return o.str();
 }
 
-}  // namespace
+} // namespace
 
 std::string render_html_map(const AnalysisResult& r) {
     const std::string nodes = build_nodes_array(r);
@@ -173,7 +172,8 @@ std::string render_html_map(const AnalysisResult& r) {
 <div id="app">
   <aside id="sidebar">
     <h1>HYPERONX RESCUE</h1>
-    <div class="sub">)HTML" << subtitle << R"HTML(</div>
+    <div class="sub">)HTML"
+      << subtitle << R"HTML(</div>
     <div class="section">System Health</div>
     <div class="health" id="health">--</div>
     <div class="bar"><i id="healthbar"></i></div>
@@ -205,23 +205,37 @@ std::string render_html_map(const AnalysisResult& r) {
   </div>
 </div>
 <script>
-const NODES = )HTML" << nodes << R"HTML(;
-const LINKS = )HTML" << links << R"HTML(;
-const FINDINGS = )HTML" << findings << R"HTML(;
-const HISTOGRAM = )HTML" << histogram << R"HTML(;
-const HEALTH = )HTML" << static_cast<int>(r.health_score) << R"HTML(;
-const AVG_CX = )HTML" << r.avg_complexity << R"HTML(;
-const TOTALS = {"files":)HTML" << r.scan.total_files << R"HTML(,"functions":)HTML" << r.scan.total_functions << R"HTML(,"loc":)HTML" << r.scan.total_loc << R"HTML(,"edges":)HTML" << r.total_edges << R"HTML(,"hotspots":)HTML" << r.hotspots.size() << R"HTML(,"cycles":)HTML" << r.cycles.size() << R"HTML(,"findings":)HTML" << r.findings.size() << R"HTML(};
-const BUILD_ORDER = )HTML" << [&] {
-        std::ostringstream b;
-        b << "[";
-        for (size_t i = 0; i < r.build_order.size(); ++i) {
-            if (i) b << ",";
-            b << "\"" << escape_json(r.build_order[i]) << "\"";
-        }
-        b << "]";
-        return b.str();
-    }() << R"HTML(;
+const NODES = )HTML"
+      << nodes << R"HTML(;
+const LINKS = )HTML"
+      << links << R"HTML(;
+const FINDINGS = )HTML"
+      << findings << R"HTML(;
+const HISTOGRAM = )HTML"
+      << histogram << R"HTML(;
+const HEALTH = )HTML"
+      << static_cast<int>(r.health_score) << R"HTML(;
+const AVG_CX = )HTML"
+      << r.avg_complexity << R"HTML(;
+const TOTALS = {"files":)HTML"
+      << r.scan.total_files << R"HTML(,"functions":)HTML" << r.scan.total_functions
+      << R"HTML(,"loc":)HTML" << r.scan.total_loc << R"HTML(,"edges":)HTML" << r.total_edges
+      << R"HTML(,"hotspots":)HTML" << r.hotspots.size() << R"HTML(,"cycles":)HTML"
+      << r.cycles.size() << R"HTML(,"findings":)HTML" << r.findings.size() << R"HTML(};
+const BUILD_ORDER = )HTML"
+      <<
+        [&] {
+            std::ostringstream b;
+            b << "[";
+            for (size_t i = 0; i < r.build_order.size(); ++i) {
+                if (i)
+                    b << ",";
+                b << "\"" << escape_json(r.build_order[i]) << "\"";
+            }
+            b << "]";
+            return b.str();
+        }()
+      << R"HTML(;
 
 // ---- sidebar ----
 const hEl = document.getElementById('health');
@@ -531,4 +545,4 @@ draw();
     return o.str();
 }
 
-}  // namespace rescue
+} // namespace rescue

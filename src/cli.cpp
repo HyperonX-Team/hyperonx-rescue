@@ -20,7 +20,9 @@ namespace {
 struct Args {
     std::vector<std::string> positional;
     std::map<std::string, std::string> flags;
-    bool has(const std::string& k) const { return flags.count(k) > 0; }
+    bool has(const std::string& k) const {
+        return flags.count(k) > 0;
+    }
     std::string get(const std::string& k, const std::string& def = "") const {
         auto it = flags.find(k);
         return it == flags.end() ? def : it->second;
@@ -40,10 +42,13 @@ Args parse_args(const std::vector<std::string>& argv) {
                 key = key.substr(0, eq);
             } else if (i + 1 < argv.size() && !starts_with(argv[i + 1], "--")) {
                 static const std::vector<std::string> valued = {
-                    "out", "json", "type", "framework", "format", "max-files",
-                    "out-dir", "baseline", "current", "fail-on", "min-severity"};
+                    "out",     "json",     "type",    "framework", "format",      "max-files",
+                    "out-dir", "baseline", "current", "fail-on",   "min-severity"};
                 for (const auto& v : valued) {
-                    if (key == v) { value = argv[++i]; break; }
+                    if (key == v) {
+                        value = argv[++i];
+                        break;
+                    }
                 }
             }
             a.flags[key] = value;
@@ -55,12 +60,14 @@ Args parse_args(const std::vector<std::string>& argv) {
 }
 
 std::string severity_label(double risk) {
-    if (risk >= 55) return "HIGH";
-    if (risk >= 30) return "MEDIUM";
+    if (risk >= 55)
+        return "HIGH";
+    if (risk >= 30)
+        return "MEDIUM";
     return "LOW";
 }
 
-}  // namespace
+} // namespace
 
 const char* cli_usage() {
     return R"(HyperonX Rescue - make abandoned software maintainable again
@@ -188,8 +195,7 @@ CliResult run_cli(const std::vector<std::string>& argv) {
                 return result;
             }
             std::ostringstream o;
-            o << "SARIF written to " << out << " (" << analysis.findings.size()
-              << " findings)\n";
+            o << "SARIF written to " << out << " (" << analysis.findings.size() << " findings)\n";
             result.output = o.str();
         } else {
             result.output = sarif;
@@ -197,14 +203,17 @@ CliResult run_cli(const std::vector<std::string>& argv) {
         if (args.has("fail-on")) {
             const std::string sev = args.get("fail-on");
             int thresh = 3;
-            if (sev == "error") thresh = 1;
-            else if (sev == "warning") thresh = 2;
+            if (sev == "error")
+                thresh = 1;
+            else if (sev == "warning")
+                thresh = 2;
             int worst = 99;
             for (const auto& f : analysis.findings) {
                 int s = f.severity == "error" ? 1 : f.severity == "warning" ? 2 : 3;
                 worst = std::min(worst, s);
             }
-            if (worst <= thresh) result.exit_code = 1;
+            if (worst <= thresh)
+                result.exit_code = 1;
         }
         return result;
     }
@@ -235,14 +244,12 @@ CliResult run_cli(const std::vector<std::string>& argv) {
         o << "Repository: " << analysis.scan.project_name << "\n";
         o << "Build system: " << build_system_name(analysis.scan.build_system) << "\n";
         o << "Health: " << static_cast<int>(analysis.health_score) << "/100\n\n";
-        o << "Files: " << analysis.scan.total_files
-          << " (headers: " << analysis.scan.total_headers << ")"
+        o << "Files: " << analysis.scan.total_files << " (headers: " << analysis.scan.total_headers
+          << ")"
           << "  Functions: " << analysis.scan.total_functions
-          << "  LOC: " << analysis.scan.total_loc
-          << "  Edges: " << analysis.total_edges << "\n";
+          << "  LOC: " << analysis.scan.total_loc << "  Edges: " << analysis.total_edges << "\n";
         o << "Avg complexity: " << analysis.avg_complexity
-          << "  Max: " << analysis.max_file_complexity
-          << "  Depth: " << analysis.max_depth
+          << "  Max: " << analysis.max_file_complexity << "  Depth: " << analysis.max_depth
           << "  Cycles: " << analysis.cycles.size() << "\n";
         o << "Findings: " << analysis.findings.size() << "\n\n";
 
@@ -252,8 +259,8 @@ CliResult run_cli(const std::vector<std::string>& argv) {
         }
         for (size_t i = 0; i < analysis.hotspots.size() && i < 10; ++i) {
             const auto& h = analysis.hotspots[i];
-            o << "  [" << severity_label(h.score) << " " << static_cast<int>(h.score)
-              << "] " << h.path << "  (" << h.reason << ")\n";
+            o << "  [" << severity_label(h.score) << " " << static_cast<int>(h.score) << "] "
+              << h.path << "  (" << h.reason << ")\n";
         }
         if (!analysis.top_functions.empty()) {
             o << "\nMost complex functions:\n";
@@ -285,9 +292,8 @@ CliResult run_cli(const std::vector<std::string>& argv) {
         }
         std::ostringstream o;
         o << "Interactive report written to " << out << "\n";
-        o << "  " << analysis.scan.total_files << " files, " << analysis.total_edges
-          << " edges, " << analysis.hotspots.size() << " hotspots, "
-          << analysis.findings.size() << " findings\n";
+        o << "  " << analysis.scan.total_files << " files, " << analysis.total_edges << " edges, "
+          << analysis.hotspots.size() << " hotspots, " << analysis.findings.size() << " findings\n";
         o << "  Open it in a browser to explore the architecture.\n";
         result.output = o.str();
         return result;
@@ -307,10 +313,9 @@ CliResult run_cli(const std::vector<std::string>& argv) {
         }
         std::ostringstream o;
         o << "Characterization baseline written to " << out << "\n";
-        o << "  Pins " << analysis.scan.total_files << " files, "
-          << analysis.scan.total_functions << " functions, "
-          << analysis.scan.total_loc << " LOC, "
-          << analysis.top_functions.size() << " complexity ceilings.\n";
+        o << "  Pins " << analysis.scan.total_files << " files, " << analysis.scan.total_functions
+          << " functions, " << analysis.scan.total_loc << " LOC, " << analysis.top_functions.size()
+          << " complexity ceilings.\n";
         o << "  Compile and run it, then commit BEFORE changing any code.\n";
         result.output = o.str();
         return result;
@@ -319,8 +324,10 @@ CliResult run_cli(const std::vector<std::string>& argv) {
     if (command == "plan") {
         MigrationType type = MigrationType::MakeToCMake;
         const std::string t = args.get("type", "make-to-cmake");
-        if (t == "untested-to-tested") type = MigrationType::UntestedToTested;
-        else if (t == "monolith-to-modules") type = MigrationType::MonolithToModules;
+        if (t == "untested-to-tested")
+            type = MigrationType::UntestedToTested;
+        else if (t == "monolith-to-modules")
+            type = MigrationType::MonolithToModules;
         else if (t != "make-to-cmake") {
             result.exit_code = 1;
             result.error = "error: unknown --type '" + t + "'\n";
@@ -335,7 +342,8 @@ CliResult run_cli(const std::vector<std::string>& argv) {
               << "\"summary\":\"" << escape_json(plan.summary) << "\",\"steps\":[";
             for (size_t i = 0; i < plan.steps.size(); ++i) {
                 const auto& s = plan.steps[i];
-                if (i) o << ",";
+                if (i)
+                    o << ",";
                 o << "{\"order\":" << s.order << ",\"title\":\"" << escape_json(s.title)
                   << "\",\"target\":\"" << escape_json(s.target) << "\",\"risk\":\""
                   << risk_name(s.risk) << "\",\"automated\":" << (s.automated ? "true" : "false")
@@ -371,8 +379,10 @@ CliResult run_cli(const std::vector<std::string>& argv) {
 
         MigrationType type = MigrationType::MakeToCMake;
         const std::string t = args.get("type", "make-to-cmake");
-        if (t == "untested-to-tested") type = MigrationType::UntestedToTested;
-        else if (t == "monolith-to-modules") type = MigrationType::MonolithToModules;
+        if (t == "untested-to-tested")
+            type = MigrationType::UntestedToTested;
+        else if (t == "monolith-to-modules")
+            type = MigrationType::MonolithToModules;
 
         bool ok = true;
         ok = write_file(map_path, render_html_map(analysis)) && ok;
@@ -404,4 +414,4 @@ CliResult run_cli(const std::vector<std::string>& argv) {
     return result;
 }
 
-}  // namespace rescue
+} // namespace rescue

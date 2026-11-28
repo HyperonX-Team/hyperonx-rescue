@@ -6,9 +6,7 @@
 
 namespace rescue {
 
-namespace {
-
-}  // namespace
+namespace {} // namespace
 
 DiffResult diff_analyses(const AnalysisResult& baseline, const AnalysisResult& current) {
     DiffResult d;
@@ -16,15 +14,19 @@ DiffResult diff_analyses(const AnalysisResult& baseline, const AnalysisResult& c
     d.current_name = current.scan.project_name;
 
     std::map<std::string, const FileMetrics*> before;
-    for (const auto& m : baseline.metrics) before[m.path] = &m;
+    for (const auto& m : baseline.metrics)
+        before[m.path] = &m;
     std::map<std::string, const FileMetrics*> after;
-    for (const auto& m : current.metrics) after[m.path] = &m;
+    for (const auto& m : current.metrics)
+        after[m.path] = &m;
 
     // Union of paths, sorted.
     std::vector<std::string> paths;
-    for (const auto& kv : before) paths.push_back(kv.first);
+    for (const auto& kv : before)
+        paths.push_back(kv.first);
     for (const auto& kv : after) {
-        if (!before.count(kv.first)) paths.push_back(kv.first);
+        if (!before.count(kv.first))
+            paths.push_back(kv.first);
     }
     std::sort(paths.begin(), paths.end());
     paths.erase(std::unique(paths.begin(), paths.end()), paths.end());
@@ -43,9 +45,12 @@ DiffResult diff_analyses(const AnalysisResult& baseline, const AnalysisResult& c
             const bool changed = fd.loc_delta != 0 || fd.complexity_delta != 0 ||
                                  fd.function_delta != 0 || fd.fan_in_delta != 0;
             fd.status = changed ? "modified" : "unchanged";
-            if (changed) ++d.modified;
-            if (fd.risk_delta >= 5) ++d.regressions;
-            if (fd.risk_delta <= -5) ++d.improvements;
+            if (changed)
+                ++d.modified;
+            if (fd.risk_delta >= 5)
+                ++d.regressions;
+            if (fd.risk_delta <= -5)
+                ++d.improvements;
         } else if (a) {
             fd.status = "added";
             fd.loc_delta = a->loc;
@@ -67,24 +72,29 @@ DiffResult diff_analyses(const AnalysisResult& baseline, const AnalysisResult& c
     // Sort files: changed/added/removed first, then by absolute risk delta.
     std::sort(d.files.begin(), d.files.end(), [](const FileDelta& x, const FileDelta& y) {
         auto rank = [](const std::string& s) {
-            if (s == "removed") return 0;
-            if (s == "added") return 1;
-            if (s == "modified") return 2;
+            if (s == "removed")
+                return 0;
+            if (s == "added")
+                return 1;
+            if (s == "modified")
+                return 2;
             return 3;
         };
-        if (rank(x.status) != rank(y.status)) return rank(x.status) < rank(y.status);
+        if (rank(x.status) != rank(y.status))
+            return rank(x.status) < rank(y.status);
         return std::abs(x.risk_delta) > std::abs(y.risk_delta);
     });
 
-    d.health_delta = static_cast<int>(current.health_score) - static_cast<int>(baseline.health_score);
+    d.health_delta =
+        static_cast<int>(current.health_score) - static_cast<int>(baseline.health_score);
     d.loc_delta = current.scan.total_loc - baseline.scan.total_loc;
     d.functions_delta = current.scan.total_functions - baseline.scan.total_functions;
-    d.hotspots_delta = static_cast<int>(current.hotspots.size()) -
-                       static_cast<int>(baseline.hotspots.size());
-    d.cycles_delta = static_cast<int>(current.cycles.size()) -
-                     static_cast<int>(baseline.cycles.size());
-    d.findings_delta = static_cast<int>(current.findings.size()) -
-                       static_cast<int>(baseline.findings.size());
+    d.hotspots_delta =
+        static_cast<int>(current.hotspots.size()) - static_cast<int>(baseline.hotspots.size());
+    d.cycles_delta =
+        static_cast<int>(current.cycles.size()) - static_cast<int>(baseline.cycles.size());
+    d.findings_delta =
+        static_cast<int>(current.findings.size()) - static_cast<int>(baseline.findings.size());
 
     // Verdict: a migration is a regression if health fell, new cycles appeared,
     // new hotspots appeared, or too many files got riskier.
@@ -111,7 +121,8 @@ DiffResult diff_analyses(const AnalysisResult& baseline, const AnalysisResult& c
         d.verdict = "REGRESSION: " + [&] {
             std::string s;
             for (size_t i = 0; i < reasons.size(); ++i) {
-                if (i) s += "; ";
+                if (i)
+                    s += "; ";
                 s += reasons[i];
             }
             return s;
@@ -151,7 +162,8 @@ std::string diff_to_markdown(const DiffResult& d) {
     o << "| Status | File | LOC | Complexity | Risk |\n|---|---|---:|---:|---:|\n";
     int shown = 0;
     for (const auto& f : d.files) {
-        if (f.status == "unchanged") continue;
+        if (f.status == "unchanged")
+            continue;
         auto sgn = [](int v) { return std::string(v > 0 ? "+" : "") + std::to_string(v); };
         o << "| " << f.status << " | `" << f.path << "` | " << sgn(f.loc_delta) << " | "
           << sgn(f.complexity_delta) << " | " << sgn(f.risk_delta) << " |\n";
@@ -160,7 +172,8 @@ std::string diff_to_markdown(const DiffResult& d) {
             break;
         }
     }
-    if (shown == 0) o << "| — | _no structural changes_ | 0 | 0 | 0 |\n";
+    if (shown == 0)
+        o << "| — | _no structural changes_ | 0 | 0 | 0 |\n";
     o << "\n---\n\nGenerated by HyperonX Rescue `diff`.\n";
     return o.str();
 }
@@ -168,18 +181,20 @@ std::string diff_to_markdown(const DiffResult& d) {
 std::string diff_to_json(const DiffResult& d) {
     std::ostringstream o;
     o << "{\"baseline\":\"" << escape_json(d.baseline_name) << "\",\"current\":\""
-      << escape_json(d.current_name) << "\",\"regression\":"
-      << (d.regression ? "true" : "false") << ",\"verdict\":\"" << escape_json(d.verdict)
+      << escape_json(d.current_name) << "\",\"regression\":" << (d.regression ? "true" : "false")
+      << ",\"verdict\":\"" << escape_json(d.verdict)
       << "\",\"summary\":{\"health_delta\":" << d.health_delta << ",\"loc_delta\":" << d.loc_delta
-      << ",\"functions_delta\":" << d.functions_delta << ",\"hotspots_delta\":"
-      << d.hotspots_delta << ",\"cycles_delta\":" << d.cycles_delta << ",\"findings_delta\":"
-      << d.findings_delta << ",\"added\":" << d.added << ",\"removed\":" << d.removed
-      << ",\"modified\":" << d.modified << ",\"regressions\":" << d.regressions
-      << ",\"improvements\":" << d.improvements << "},\"files\":[";
+      << ",\"functions_delta\":" << d.functions_delta << ",\"hotspots_delta\":" << d.hotspots_delta
+      << ",\"cycles_delta\":" << d.cycles_delta << ",\"findings_delta\":" << d.findings_delta
+      << ",\"added\":" << d.added << ",\"removed\":" << d.removed << ",\"modified\":" << d.modified
+      << ",\"regressions\":" << d.regressions << ",\"improvements\":" << d.improvements
+      << "},\"files\":[";
     bool first = true;
     for (const auto& f : d.files) {
-        if (f.status == "unchanged") continue;
-        if (!first) o << ",";
+        if (f.status == "unchanged")
+            continue;
+        if (!first)
+            o << ",";
         first = false;
         o << "{\"path\":\"" << escape_json(f.path) << "\",\"status\":\"" << f.status
           << "\",\"loc_delta\":" << f.loc_delta << ",\"complexity_delta\":" << f.complexity_delta
@@ -190,4 +205,4 @@ std::string diff_to_json(const DiffResult& d) {
     return o.str();
 }
 
-}  // namespace rescue
+} // namespace rescue
