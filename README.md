@@ -1,5 +1,8 @@
 # HyperonX Rescue
 
+[![CI](https://github.com/HyperonX-Team/hyperonx-rescue/actions/workflows/ci.yml/badge.svg)](https://github.com/HyperonX-Team/hyperonx-rescue/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 > **Make abandoned software maintainable again.**
 >
 > Point it at an inherited C/C++ codebase. Get back an interactive architecture map,
