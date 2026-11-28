@@ -1,0 +1,103 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release (e.g. v0.1.0)"
+        required: true
+        default: "v0.1.0"
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  build:
+    name: Build ${{ matrix.artifact }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            artifact: hyperonx-rescue-linux-x64
+            exe: rescue
+          - os: ubuntu-24.04-arm
+            artifact: hyperonx-rescue-linux-arm64
+            exe: rescue
+          - os: macos-latest
+            artifact: hyperonx-rescue-macos-arm64
+            exe: rescue
+          - os: windows-latest
+            artifact: hyperonx-rescue-windows-x64
+            exe: rescue.exe
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DRESCUE_BUILD_TESTS=OFF
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Smoke test binary
+        shell: bash
+        run: |
+          BIN=$(find build -type f -name "${{ matrix.exe }}" | head -n1)
+          chmod +x "$BIN" || true
+          "$BIN" --version
+          "$BIN" scan examples/legacy-demo
+
+      - name: Package
+        shell: bash
+        run: |
+          BIN=$(find build -type f -name "${{ matrix.exe }}" | head -n1)
+          mkdir -p pkg
+          cp "$BIN" pkg/
+          cp README.md LICENSE pkg/ 2>/dev/null || true
+          cd pkg
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            7z a "../${{ matrix.artifact }}.zip" * > /dev/null
+          else
+            tar -czf "../${{ matrix.artifact }}.tar.gz" *
+          fi
+
+      - name: Upload package
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            ${{ matrix.artifact }}.zip
+            ${{ matrix.artifact }}.tar.gz
+          if-no-files-found: ignore
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download all packages
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Generate checksums
+        run: |
+          cd dist
+          sha256sum * > SHA256SUMS.txt || shasum -a 256 * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
+          tag_name: ${{ github.ref_name }}
+          fail_on_unmatched_files: false

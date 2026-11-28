@@ -1,0 +1,4 @@
+# Demo input for the legacy invoice engine.
+Widget Assembly|3|1250
+Steel Bolt|100|12
+Consulting Hours|2|15000

@@ -1,0 +1,32 @@
+# Build output
+/build/
+/build-*/
+/out/
+/dist/
+cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+Makefile.toml
+
+# Generated rescue artifacts (unless intentionally committed)
+/demo-out/
+rescue-map.html
+rescue-PLAN.md
+rescue-scan.json
+tests/characterization_baseline.cpp
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.swp
+
+# Compiled objects
+*.o
+*.obj
+*.exe
+*.a
+*.lib
+*.pdb

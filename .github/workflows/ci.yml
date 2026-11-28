@@ -1,0 +1,96 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: ${{ matrix.os }} / ${{ matrix.cxx }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            cxx: g++
+            cc: gcc
+          - os: ubuntu-latest
+            cxx: clang++
+            cc: clang
+          - os: macos-latest
+            cxx: clang++
+            cc: clang
+          - os: windows-latest
+            cxx: cl
+            cc: cl
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        shell: bash
+        run: |
+          if [ "${{ matrix.cxx }}" = "cl" ]; then
+            cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          else
+            cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
+              -DCMAKE_C_COMPILER=${{ matrix.cc }} \
+              -DCMAKE_CXX_COMPILER=${{ matrix.cxx }}
+          fi
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Run core test suite
+        shell: bash
+        run: |
+          if [ "${{ matrix.os }}" = "windows-latest" ]; then
+            ./build/Release/rescue_tests.exe
+          else
+            ./build/rescue_tests
+          fi
+
+      - name: Run CTest
+        run: ctest --test-dir build --output-on-failure -C Release
+
+      - name: Generate rescue report on the legacy demo
+        shell: bash
+        run: |
+          if [ "${{ matrix.os }}" = "windows-latest" ]; then
+            ./build/Release/rescue.exe report examples/legacy-demo --out-dir rescue-out
+            ./build/Release/rescue.exe scan examples/legacy-demo --json rescue-out/scan.json
+          else
+            ./build/rescue report examples/legacy-demo --out-dir rescue-out
+            ./build/rescue scan examples/legacy-demo --json rescue-out/scan.json
+          fi
+
+      - name: Verify characterization baseline compiles and passes
+        shell: bash
+        run: |
+          echo "Baseline generated at rescue-out/tests/characterization_baseline.cpp"
+          ${{ matrix.cxx }} -std=c++17 rescue-out/tests/characterization_baseline.cpp \
+            -o rescue-out/baseline $([ "${{ matrix.os }}" = "windows-latest" ] && echo ".exe")
+          ./rescue-out/baseline$([ "${{ matrix.os }}" = "windows-latest" ] && echo ".exe")
+
+      - name: Verify map is self-contained
+        shell: bash
+        run: |
+          f=rescue-out/rescue-map.html
+          test -s "$f"
+          ! grep -q "https://" "$f"
+          ! grep -q "<script src" "$f"
+          echo "Map OK ($(wc -c < "$f") bytes)"
+
+      - name: Upload rescue artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: rescue-report-${{ matrix.os }}-${{ strategy.job-index }}
+          path: rescue-out/
+          retention-days: 14
