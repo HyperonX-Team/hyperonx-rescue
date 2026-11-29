@@ -2,6 +2,7 @@
 
 [![CI](https://github.com/HyperonX-Team/hyperonx-rescue/actions/workflows/ci.yml/badge.svg)](https://github.com/HyperonX-Team/hyperonx-rescue/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Discord](https://img.shields.io/badge/discord-join-5865F2?logo=discord&logoColor=white)](https://discord.gg/qtS7NvaZc2)
 
 > **Make abandoned software maintainable again.**
 >
@@ -186,6 +187,12 @@ as workflow artifacts. Releases are built and attested on all three OSes.
 Agencies and companies maintaining products whose original authors are gone. The
 deliverable is confidence: a map you can show a client, a baseline CI enforces, and a
 plan you can hand to a reviewer.
+
+## Community
+
+Questions, bugs, or war stories from an inherited codebase? Join the Discord:
+
+**[discord.gg/qtS7NvaZc2](https://discord.gg/qtS7NvaZc2)**
 
 ## License
 
